@@ -1,9 +1,9 @@
 # realtime-gateway
 
 The WebSocket entry point for Parley. It holds WebSocket connections, authenticates
-users against Keycloak at handshake time, and tracks which user id is on which
-socket. It contains no business logic: forwarding messages to `message-service` via
-Kafka and pushing deliveries back down sockets will be added later.
+users against Keycloak at handshake time, tracks which user id is on which socket,
+and publishes each chat message to Kafka for `message-service` to persist. Pushing
+deliveries back down sockets to online recipients will be added later.
 
 ## Running it
 
@@ -62,10 +62,21 @@ TOKEN=$(curl -s -X POST http://localhost:8080/realms/parley/protocol/openid-conn
 websocat "ws://localhost:8081/ws?access_token=$TOKEN"
 ```
 
-Anything typed is echoed back.
+Send a chat message as JSON — `recipientId` can be any user id, it doesn't need to be
+connected:
+
+```json
+{"recipientId": "some-other-user-id", "content": "hey"}
+```
+
+This gets published to the `messages.outbound` Kafka topic for `message-service` to
+pick up and persist. Nothing is echoed back; a malformed payload gets back a JSON
+error instead.
 
 ## Package layout
 
 - `config` — Spring Security and WebSocket wiring.
 - `security` — the handshake-time JWT validation.
-- `websocket` — the WebSocket handler and the in-memory user id → session registry.
+- `websocket` — the WebSocket handler, the incoming message DTO, and the in-memory
+  user id → session registry.
+- `kafka` — the outbound message event and the publisher that sends it to Kafka.

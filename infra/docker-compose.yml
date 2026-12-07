@@ -45,6 +45,12 @@ services:
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      # Single broker: Kafka's default replication factor of 3 for internal topics
+      # (__consumer_offsets, __transaction_state) can't be satisfied, which silently
+      # breaks every consumer group's rebalance (FindCoordinator never resolves).
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:

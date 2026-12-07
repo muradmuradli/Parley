@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: message-service
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/parley
+    username: parley
+    password: parley
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: message-service
+      auto-offset-reset: earliest
+
+server:
+  port: 8082
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

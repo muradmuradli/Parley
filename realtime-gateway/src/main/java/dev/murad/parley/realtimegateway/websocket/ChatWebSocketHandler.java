@@ -1,0 +1,80 @@
+package dev.murad.parley.realtimegateway.websocket;
+
+import dev.murad.parley.realtimegateway.kafka.MessagePublisher;
+import dev.murad.parley.realtimegateway.kafka.OutboundMessageEvent;
+import dev.murad.parley.realtimegateway.security.JwtHandshakeInterceptor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * Holds the WebSocket connection, tracks which user id owns it, and publishes each
+ * incoming chat message to Kafka for message-service to persist and later deliver.
+ *
+ * Sessions are registered wrapped in a ConcurrentWebSocketSessionDecorator because
+ * DeliveryListener can push to the same session from a Kafka listener thread while
+ * this handler's own thread is still using it; raw WebSocketSession isn't safe for
+ * concurrent sends.
+ */
+@Component
+public class ChatWebSocketHandler extends TextWebSocketHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatWebSocketHandler.class);
+    private static final int SEND_TIME_LIMIT_MS = 10_000;
+    private static final int SEND_BUFFER_SIZE_LIMIT_BYTES = 512 * 1024;
+
+    private final SessionRegistry sessionRegistry;
+    private final MessagePublisher messagePublisher;
+    private final ObjectMapper objectMapper;
+
+    public ChatWebSocketHandler(SessionRegistry sessionRegistry, MessagePublisher messagePublisher, ObjectMapper objectMapper) {
+        this.sessionRegistry = sessionRegistry;
+        this.messagePublisher = messagePublisher;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) {
+        String userId = userId(session);
+        sessionRegistry.register(userId,
+                new ConcurrentWebSocketSessionDecorator(session, SEND_TIME_LIMIT_MS, SEND_BUFFER_SIZE_LIMIT_BYTES));
+        log.info("WebSocket connected: userId={}, sessionId={}", userId, session.getId());
+    }
+
+    @Override
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
+        String senderId = userId(session);
+        ChatMessageRequest request;
+        try {
+            request = objectMapper.readValue(message.getPayload(), ChatMessageRequest.class);
+        } catch (Exception ex) {
+            log.debug("Dropping malformed message from userId={}", senderId, ex);
+            sessionRegistry.get(senderId).sendMessage(new TextMessage("{\"error\":\"expected JSON {recipientId, content}\"}"));
+            return;
+        }
+
+        OutboundMessageEvent event = new OutboundMessageEvent(
+                UUID.randomUUID(), senderId, request.recipientId(), request.content(), Instant.now());
+        messagePublisher.publish(event);
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        String userId = userId(session);
+        sessionRegistry.remove(userId);
+        log.info("WebSocket closed: userId={}, sessionId={}, status={}", userId, session.getId(), status);
+    }
+
+    private String userId(WebSocketSession session) {
+        return (String) session.getAttributes().get(JwtHandshakeInterceptor.USER_ID_ATTRIBUTE);
+    }
+}
