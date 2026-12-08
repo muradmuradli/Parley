@@ -70,7 +70,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String userId = userId(session);
-        sessionRegistry.remove(userId);
+        sessionRegistry.remove(userId, session.getId());
         log.info("WebSocket closed: userId={}, sessionId={}, status={}", userId, session.getId(), status);
     }
 

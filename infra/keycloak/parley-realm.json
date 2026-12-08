@@ -11,7 +11,8 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["*"]
+      "redirectUris": ["*"],
+      "webOrigins": ["http://localhost:5173"]
     }
   ],
   "users": [
@@ -27,6 +28,22 @@
         {
           "type": "password",
           "value": "testpass",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "testuser2",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "testuser2@parley.local",
+      "firstName": "Test",
+      "lastName": "User2",
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "testpass2",
           "temporary": false
         }
       ]

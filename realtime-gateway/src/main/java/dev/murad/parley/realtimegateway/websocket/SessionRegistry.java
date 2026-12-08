@@ -20,8 +20,12 @@ public class SessionRegistry {
         sessionsByUserId.put(userId, session);
     }
 
-    public void remove(String userId) {
-        sessionsByUserId.remove(userId);
+    // Takes the sessionId being closed and only removes the mapping if it's still the
+    // one registered for this user - otherwise a late close for an old/duplicate
+    // connection (e.g. React StrictMode's double-mount in dev) could wipe out a
+    // newer, still-open session's registration.
+    public void remove(String userId, String sessionId) {
+        sessionsByUserId.computeIfPresent(userId, (key, current) -> current.getId().equals(sessionId) ? null : current);
     }
 
     public WebSocketSession get(String userId) {
