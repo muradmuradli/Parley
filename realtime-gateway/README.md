@@ -2,8 +2,11 @@
 
 The WebSocket entry point for Parley. It holds WebSocket connections, authenticates
 users against Keycloak at handshake time, tracks which user id is on which socket,
-and publishes each chat message to Kafka for `message-service` to persist. Pushing
-deliveries back down sockets to online recipients will be added later.
+and publishes each chat message to Kafka for `message-service` to persist. It also
+consumes delivery events back from Kafka and pushes them down to the recipient's
+socket if they're connected to this gateway instance. With more than one instance,
+a recipient connected elsewhere won't receive it — that needs routing through
+Redis/Kafka and isn't built yet.
 
 ## Running it
 
@@ -70,8 +73,11 @@ connected:
 ```
 
 This gets published to the `messages.outbound` Kafka topic for `message-service` to
-pick up and persist. Nothing is echoed back; a malformed payload gets back a JSON
-error instead.
+pick up and persist. Nothing is echoed back to the sender; a malformed payload gets
+back a JSON error instead. Once `message-service` persists the message, it publishes
+a delivery event to the `messages.delivery` topic, which gets pushed straight down
+the recipient's socket if they're connected — try it with a second token/connection
+for `testuser2` / `testpass2` to see a message arrive on that socket.
 
 ## Package layout
 
@@ -79,4 +85,6 @@ error instead.
 - `security` — the handshake-time JWT validation.
 - `websocket` — the WebSocket handler, the incoming message DTO, and the in-memory
   user id → session registry.
-- `kafka` — the outbound message event and the publisher that sends it to Kafka.
+- `kafka` — the outbound message event and publisher that sends it to Kafka, plus
+  the delivery event and listener that push a delivered message back down to the
+  recipient's socket.
