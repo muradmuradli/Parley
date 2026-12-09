@@ -39,4 +39,9 @@ as the "Recipient user id" in the other to send a message that way.
 - Login only supports the Resource Owner Password Credentials grant (plain
   username/password form) — fine for local dev, not how a real OAuth login
   should work.
-- No reconnect logic: if the gateway restarts, refresh the page.
+
+If the WebSocket drops — the gateway restarts, a network blip — the client
+reconnects on its own with capped exponential backoff; the status indicator
+shows `reconnecting` in the meantime. It doesn't handle an expired access
+token, since nothing here refreshes one: a dead token means it keeps retrying
+and keeps failing, same as a real network outage would just look different.

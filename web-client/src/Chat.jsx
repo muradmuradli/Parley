@@ -25,25 +25,53 @@ export default function Chat({ session, onLogout }) {
   }, [session.accessToken, session.userId])
 
   useEffect(() => {
-    const socket = new WebSocket(`${GATEWAY_WS_URL}?access_token=${session.accessToken}`)
-    socketRef.current = socket
+    let stopped = false
+    let reconnectTimer
+    let attempt = 0
 
-    socket.onopen = () => setStatus('connected')
-    socket.onclose = () => setStatus('disconnected')
-    socket.onerror = () => setStatus('error')
+    function connect() {
+      const socket = new WebSocket(`${GATEWAY_WS_URL}?access_token=${session.accessToken}`)
+      socketRef.current = socket
 
-    // The gateway only pushes DeliveryEvents here for messages sent TO this
-    // user - what this user sends is added to the list locally in send().
-    socket.onmessage = (event) => {
-      const payload = JSON.parse(event.data)
-      if (payload.error) {
-        setMessages((prev) => [...prev, { kind: 'error', text: payload.error }])
-        return
+      socket.onopen = () => {
+        attempt = 0
+        setStatus('connected')
       }
-      setMessages((prev) => [...prev, { kind: 'received', ...payload }])
+
+      // Reconnects with capped exponential backoff on any drop - gateway restart,
+      // network blip, whatever - unless this effect itself closed the socket
+      // (unmount, or session.accessToken changing). Doesn't handle token expiry:
+      // if the token's simply gone stale, this will keep retrying with the same
+      // one and keep failing, same as the rest of this app's no-refresh-token setup.
+      socket.onclose = () => {
+        if (stopped) return
+        setStatus('reconnecting')
+        const delay = Math.min(1000 * 2 ** attempt, 15000)
+        attempt += 1
+        reconnectTimer = setTimeout(connect, delay)
+      }
+
+      socket.onerror = () => setStatus('error')
+
+      // The gateway only pushes DeliveryEvents here for messages sent TO this
+      // user - what this user sends is added to the list locally in send().
+      socket.onmessage = (event) => {
+        const payload = JSON.parse(event.data)
+        if (payload.error) {
+          setMessages((prev) => [...prev, { kind: 'error', text: payload.error }])
+          return
+        }
+        setMessages((prev) => [...prev, { kind: 'received', ...payload }])
+      }
     }
 
-    return () => socket.close()
+    connect()
+
+    return () => {
+      stopped = true
+      clearTimeout(reconnectTimer)
+      socketRef.current?.close()
+    }
   }, [session.accessToken])
 
   function send(event) {
