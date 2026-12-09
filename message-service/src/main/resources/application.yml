@@ -1,3 +1,6 @@
+app:
+  web-client-origin: http://localhost:5173
+
 spring:
   application:
     name: message-service
