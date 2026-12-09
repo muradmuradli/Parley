@@ -2,6 +2,12 @@ spring:
   application:
     name: message-service
 
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8080/realms/parley
+
   datasource:
     url: jdbc:postgresql://localhost:5432/parley
     username: parley

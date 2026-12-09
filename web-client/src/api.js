@@ -2,6 +2,7 @@ const KEYCLOAK_URL = import.meta.env.VITE_KEYCLOAK_URL ?? 'http://localhost:8080
 const REALM = import.meta.env.VITE_KEYCLOAK_REALM ?? 'parley'
 const CLIENT_ID = import.meta.env.VITE_KEYCLOAK_CLIENT_ID ?? 'gateway-test-client'
 export const GATEWAY_WS_URL = import.meta.env.VITE_GATEWAY_WS_URL ?? 'ws://localhost:8081/ws'
+const MESSAGE_SERVICE_URL = import.meta.env.VITE_MESSAGE_SERVICE_URL ?? 'http://localhost:8082'
 
 // Resource Owner Password Credentials grant: fine for this dev-only client,
 // never use this flow against a real identity provider in production.
@@ -32,4 +33,16 @@ function decodeSub(token) {
   const payload = token.split('.')[1]
   const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
   return JSON.parse(json).sub
+}
+
+// Everything this user sent or received, oldest first - message-service derives
+// "who this user is" from the token itself, so there's no id to pass here.
+export async function fetchHistory(accessToken) {
+  const response = await fetch(`${MESSAGE_SERVICE_URL}/api/messages/history`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) {
+    throw new Error(`Failed to load message history: ${response.status}`)
+  }
+  return response.json()
 }

@@ -1,7 +1,8 @@
 # web-client
 
-A minimal React UI for Parley. Logs in against Keycloak, opens a WebSocket to
-`realtime-gateway`, and sends/receives chat messages.
+A minimal React UI for Parley. Logs in against Keycloak, loads past messages from
+`message-service`, opens a WebSocket to `realtime-gateway`, and sends/receives chat
+messages.
 
 ## Run it
 
@@ -18,8 +19,9 @@ Opens on http://localhost:5173.
 
 ## Config
 
-Defaults assume the standard local setup (Keycloak on 8080, gateway on 8081).
-Override via a `.env` file (see `.env.example`) if yours differs.
+Defaults assume the standard local setup (Keycloak on 8080, gateway on 8081,
+message-service on 8082). Override via a `.env` file (see `.env.example`) if
+yours differs.
 
 ## Trying it out
 
@@ -31,8 +33,9 @@ as the "Recipient user id" in the other to send a message that way.
 
 ## Known limitations
 
-- No message history: only messages sent while both tabs are open and
-  connected will show up. There's no REST API yet to load past messages.
+- History is a single flat timeline (everything you've sent or received,
+  across every other user), not per-conversation threads — there's no concept
+  of "a chat with X" yet, just one list.
 - Login only supports the Resource Owner Password Credentials grant (plain
   username/password form) — fine for local dev, not how a real OAuth login
   should work.

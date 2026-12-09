@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { GATEWAY_WS_URL } from './api'
+import { fetchHistory, GATEWAY_WS_URL } from './api'
 
 export default function Chat({ session, onLogout }) {
   const [recipientId, setRecipientId] = useState('')
@@ -7,6 +7,22 @@ export default function Chat({ session, onLogout }) {
   const [messages, setMessages] = useState([])
   const [status, setStatus] = useState('connecting')
   const socketRef = useRef(null)
+
+  useEffect(() => {
+    // Prepended rather than replacing the array outright, so a live message
+    // that arrives over the socket before this resolves isn't wiped out.
+    fetchHistory(session.accessToken)
+      .then((history) => {
+        const past = history.map((m) => ({
+          kind: m.senderId === session.userId ? 'sent' : 'received',
+          ...m,
+        }))
+        setMessages((prev) => [...past, ...prev])
+      })
+      .catch((err) => {
+        setMessages((prev) => [...prev, { kind: 'error', text: err.message }])
+      })
+  }, [session.accessToken, session.userId])
 
   useEffect(() => {
     const socket = new WebSocket(`${GATEWAY_WS_URL}?access_token=${session.accessToken}`)

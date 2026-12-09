@@ -2,9 +2,9 @@
 
 Persists chat messages for Parley. Consumes messages published by `realtime-gateway`
 over Kafka, stores them in Postgres, and publishes a delivery event back to Kafka so
-`realtime-gateway` can push it straight to the recipient if they're online. No
-WebSocket or HTTP-facing API of its own yet — there's still no way for a client to
-fetch message history.
+`realtime-gateway` can push it straight to the recipient if they're online. Also
+serves a small REST API, authenticated the same way as the gateway (a Keycloak JWT),
+for a client to fetch its own message history.
 
 ## Running it
 
@@ -33,8 +33,18 @@ curl http://localhost:8082/actuator/health
 topic. `MessageIngestListener` here consumes it, maps it onto a `Message`, persists
 it via `MessageRepository`, and publishes a `DeliveryEvent` to the
 `messages.delivery` topic. `realtime-gateway`'s `DeliveryListener` consumes that and
-pushes it down the recipient's socket if they're connected. There's still no REST
-API for a newly opened client to fetch message history.
+pushes it down the recipient's socket if they're connected.
+
+## History API
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8082/api/messages/history
+```
+
+Returns every message the caller sent or received, oldest first. The caller is
+whoever the bearer token's `sub` claim says it is — there's no id parameter, so
+there's no way to request another user's history. See `realtime-gateway`'s README
+for how to get a token from Keycloak.
 
 ## Package layout
 
@@ -43,3 +53,5 @@ API for a newly opened client to fetch message history.
 - `kafka` — the inbound message event and listener that ingest and persist a
   message, plus the delivery event and publisher that queue it back out for
   `realtime-gateway` to deliver.
+- `web` — the history endpoint and the view it returns.
+- `config` — Spring Security/JWT wiring, mirroring `realtime-gateway`'s.
