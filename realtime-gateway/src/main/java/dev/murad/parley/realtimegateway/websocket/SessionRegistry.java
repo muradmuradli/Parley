@@ -8,8 +8,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * In-memory map of which user id is on which WebSocket session, local to this
- * gateway instance. Once there is more than one gateway instance, delivery will
- * need to go through Redis/Kafka to find the instance holding a given user's socket.
+ * gateway instance only. Finding which instance a user is on at all is
+ * PresenceRegistry's job (Redis-backed, shared across instances); this is only
+ * consulted once a delivery has already been routed to the right one.
  */
 @Component
 public class SessionRegistry {

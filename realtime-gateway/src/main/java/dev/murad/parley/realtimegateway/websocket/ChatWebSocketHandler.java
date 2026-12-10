@@ -2,6 +2,8 @@ package dev.murad.parley.realtimegateway.websocket;
 
 import dev.murad.parley.realtimegateway.kafka.MessagePublisher;
 import dev.murad.parley.realtimegateway.kafka.OutboundMessageEvent;
+import dev.murad.parley.realtimegateway.presence.GatewayInstanceId;
+import dev.murad.parley.realtimegateway.presence.PresenceRegistry;
 import dev.murad.parley.realtimegateway.security.JwtHandshakeInterceptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,11 +21,13 @@ import java.util.UUID;
 /**
  * Holds the WebSocket connection, tracks which user id owns it, and publishes each
  * incoming chat message to Kafka for message-service to persist and later deliver.
+ * Also records this user as present on this instance (PresenceRegistry), so a
+ * delivery to them routes here regardless of which gateway instance they're on.
  *
  * Sessions are registered wrapped in a ConcurrentWebSocketSessionDecorator because
- * DeliveryListener can push to the same session from a Kafka listener thread while
- * this handler's own thread is still using it; raw WebSocketSession isn't safe for
- * concurrent sends.
+ * LocalDeliveryListener can push to the same session from a Redis listener thread
+ * while this handler's own thread is still using it; raw WebSocketSession isn't
+ * safe for concurrent sends.
  */
 @Component
 public class ChatWebSocketHandler extends TextWebSocketHandler {
@@ -33,11 +37,16 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private static final int SEND_BUFFER_SIZE_LIMIT_BYTES = 512 * 1024;
 
     private final SessionRegistry sessionRegistry;
+    private final PresenceRegistry presenceRegistry;
+    private final GatewayInstanceId instanceId;
     private final MessagePublisher messagePublisher;
     private final ObjectMapper objectMapper;
 
-    public ChatWebSocketHandler(SessionRegistry sessionRegistry, MessagePublisher messagePublisher, ObjectMapper objectMapper) {
+    public ChatWebSocketHandler(SessionRegistry sessionRegistry, PresenceRegistry presenceRegistry,
+            GatewayInstanceId instanceId, MessagePublisher messagePublisher, ObjectMapper objectMapper) {
         this.sessionRegistry = sessionRegistry;
+        this.presenceRegistry = presenceRegistry;
+        this.instanceId = instanceId;
         this.messagePublisher = messagePublisher;
         this.objectMapper = objectMapper;
     }
@@ -47,6 +56,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         String userId = userId(session);
         sessionRegistry.register(userId,
                 new ConcurrentWebSocketSessionDecorator(session, SEND_TIME_LIMIT_MS, SEND_BUFFER_SIZE_LIMIT_BYTES));
+        presenceRegistry.register(userId, instanceId.value());
         log.info("WebSocket connected: userId={}, sessionId={}", userId, session.getId());
     }
 
@@ -71,6 +81,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String userId = userId(session);
         sessionRegistry.remove(userId, session.getId());
+        presenceRegistry.remove(userId, instanceId.value());
         log.info("WebSocket closed: userId={}, sessionId={}, status={}", userId, session.getId(), status);
     }
 

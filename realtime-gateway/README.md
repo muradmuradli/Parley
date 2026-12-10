@@ -4,9 +4,10 @@ The WebSocket entry point for Parley. It holds WebSocket connections, authentica
 users against Keycloak at handshake time, tracks which user id is on which socket,
 and publishes each chat message to Kafka for `message-service` to persist. It also
 consumes delivery events back from Kafka and pushes them down to the recipient's
-socket if they're connected to this gateway instance. With more than one instance,
-a recipient connected elsewhere won't receive it — that needs routing through
-Redis/Kafka and isn't built yet.
+socket if they're connected — to *any* gateway instance, not just this one. Which
+instance a user is on is tracked in Redis (see "Multiple instances" below), so
+scaling the gateway out doesn't drop deliveries for users who land on a different
+instance than whoever's consuming the Kafka event.
 
 ## Running it
 
@@ -79,12 +80,31 @@ a delivery event to the `messages.delivery` topic, which gets pushed straight do
 the recipient's socket if they're connected — try it with a second token/connection
 for `testuser2` / `testpass2` to see a message arrive on that socket.
 
+## Multiple instances
+
+Run two instances on different ports (`--server.port=...`) against the same infra
+and they'll deliver to each other's users correctly. How: each instance generates a
+random id at startup (`GatewayInstanceId`) and, on every connect/disconnect, writes
+`presence:<userId> -> <instanceId>` to Redis (`PresenceRegistry`). `DeliveryRouter`
+(the Kafka consumer) looks up that mapping for the recipient and forwards the event
+over a Redis pub/sub channel scoped to that one instance; `LocalDeliveryListener`
+there picks it up and does the actual push to the local socket. Kafka's consumer
+group still hands each event to only one instance, but that instance no longer needs
+to be the one holding the socket — it's just relaying.
+
+This doesn't track crash cleanup: if an instance dies without closing its sockets
+(a kill, not a graceful shutdown), its presence entries stay in Redis pointing at a
+dead instance until the user reconnects and overwrites them. Until then, deliveries
+to that user go nowhere — no worse than before this existed, and message history
+covers it once they're back.
+
 ## Package layout
 
-- `config` — Spring Security and WebSocket wiring.
+- `config` — Spring Security, WebSocket, and Redis pub/sub wiring.
 - `security` — the handshake-time JWT validation.
 - `websocket` — the WebSocket handler, the incoming message DTO, and the in-memory
-  user id → session registry.
+  user id → session registry (local to this instance).
 - `kafka` — the outbound message event and publisher that sends it to Kafka, plus
-  the delivery event and listener that push a delivered message back down to the
-  recipient's socket.
+  the delivery event and the router that looks up where to send it next.
+- `presence` — the Redis-backed userId → instance mapping, the per-instance pub/sub
+  channel convention, and the listener that does the actual local push.

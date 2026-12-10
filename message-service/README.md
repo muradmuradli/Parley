@@ -32,8 +32,8 @@ curl http://localhost:8082/actuator/health
 `realtime-gateway` publishes each chat message to the `messages.outbound` Kafka
 topic. `MessageIngestListener` here consumes it, maps it onto a `Message`, persists
 it via `MessageRepository`, and publishes a `DeliveryEvent` to the
-`messages.delivery` topic. `realtime-gateway`'s `DeliveryListener` consumes that and
-pushes it down the recipient's socket if they're connected.
+`messages.delivery` topic. `realtime-gateway`'s `DeliveryRouter` consumes that and
+routes it to whichever of its instances holds the recipient's socket, if any.
 
 ## History API
 
