@@ -15,18 +15,8 @@ body {
   text-align: center;
 }
 
-.login-screen form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  text-align: left;
-}
-
-.login-screen label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.85rem;
+.login-screen button {
+  margin-bottom: 0.75rem;
 }
 
 input {

@@ -4,35 +4,110 @@ const CLIENT_ID = import.meta.env.VITE_KEYCLOAK_CLIENT_ID ?? 'gateway-test-clien
 export const GATEWAY_WS_URL = import.meta.env.VITE_GATEWAY_WS_URL ?? 'ws://localhost:8081/ws'
 const MESSAGE_SERVICE_URL = import.meta.env.VITE_MESSAGE_SERVICE_URL ?? 'http://localhost:8082'
 
-// Resource Owner Password Credentials grant: fine for this dev-only client,
-// never use this flow against a real identity provider in production.
-export async function login(username, password) {
-  const response = await fetch(`${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token`, {
+// Single-page app, no router - always comes back to the same URL it left from.
+const REDIRECT_URI = `${window.location.origin}/`
+
+const TOKEN_ENDPOINT = `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token`
+const PKCE_VERIFIER_KEY = 'parley_pkce_verifier'
+const PKCE_STATE_KEY = 'parley_pkce_state'
+
+// Authorization Code + PKCE: the browser never sees a password, just
+// redirects to Keycloak's own login page and comes back with a one-time
+// code. No client secret, since a public SPA can't keep one.
+export async function startLogin() {
+  const verifier = randomUrlSafeString()
+  const challenge = await sha256Base64Url(verifier)
+  const state = randomUrlSafeString()
+
+  sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier)
+  sessionStorage.setItem(PKCE_STATE_KEY, state)
+
+  const authUrl = new URL(`${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/auth`)
+  authUrl.searchParams.set('client_id', CLIENT_ID)
+  authUrl.searchParams.set('redirect_uri', REDIRECT_URI)
+  authUrl.searchParams.set('response_type', 'code')
+  authUrl.searchParams.set('scope', 'openid')
+  authUrl.searchParams.set('code_challenge', challenge)
+  authUrl.searchParams.set('code_challenge_method', 'S256')
+  authUrl.searchParams.set('state', state)
+
+  window.location.assign(authUrl.toString())
+}
+
+export function isAuthCallback() {
+  const params = new URLSearchParams(window.location.search)
+  return params.has('code') || params.has('error')
+}
+
+// Exchanges the redirect's one-time code for tokens. Reads sessionStorage
+// rather than localStorage so two tabs mid-login (e.g. signing in as
+// testuser and testuser2 side by side) never share or clobber each other's
+// verifier/state.
+export async function completeLogin() {
+  const params = new URLSearchParams(window.location.search)
+  const error = params.get('error')
+  const code = params.get('code')
+  const state = params.get('state')
+  const expectedState = sessionStorage.getItem(PKCE_STATE_KEY)
+  const verifier = sessionStorage.getItem(PKCE_VERIFIER_KEY)
+  sessionStorage.removeItem(PKCE_STATE_KEY)
+  sessionStorage.removeItem(PKCE_VERIFIER_KEY)
+  clearCallbackParams()
+
+  if (error) {
+    throw new Error(params.get('error_description') ?? error)
+  }
+  if (!code || !state || state !== expectedState || !verifier) {
+    throw new Error('Login callback was missing or did not match the request that started it')
+  }
+
+  const response = await fetch(TOKEN_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       client_id: CLIENT_ID,
-      grant_type: 'password',
-      username,
-      password,
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: REDIRECT_URI,
+      code_verifier: verifier,
     }),
   })
-
   if (!response.ok) {
     const body = await response.json().catch(() => ({}))
     throw new Error(body.error_description ?? 'Login failed')
   }
-
-  const { access_token: accessToken } = await response.json()
-  return { accessToken, userId: decodeSub(accessToken) }
+  return toSession(await response.json())
 }
 
-// JWTs are just base64url(header).base64url(payload).signature - no library
-// needed to read the "sub" claim back out client-side.
-function decodeSub(token) {
-  const payload = token.split('.')[1]
-  const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
-  return JSON.parse(json).sub
+export async function refreshSession(refreshToken) {
+  const response = await fetch(TOKEN_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: CLIENT_ID,
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    }),
+  })
+  if (!response.ok) {
+    throw new Error('Session refresh failed')
+  }
+  return toSession(await response.json())
+}
+
+// Revokes the refresh token server-side so it can't be replayed. Best-effort:
+// the caller clears local state regardless, since there's nothing useful to
+// do locally if Keycloak happens to be unreachable at sign-out time.
+export async function logout(refreshToken) {
+  try {
+    await fetch(`${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: CLIENT_ID, refresh_token: refreshToken }),
+    })
+  } catch {
+    // best-effort, see above
+  }
 }
 
 // Everything this user sent or received, oldest first - message-service derives
@@ -45,4 +120,42 @@ export async function fetchHistory(accessToken) {
     throw new Error(`Failed to load message history: ${response.status}`)
   }
   return response.json()
+}
+
+function toSession(tokenResponse) {
+  const claims = decodeClaims(tokenResponse.access_token)
+  return {
+    accessToken: tokenResponse.access_token,
+    refreshToken: tokenResponse.refresh_token,
+    userId: claims.sub,
+    expiresAt: claims.exp * 1000,
+  }
+}
+
+// JWTs are just base64url(header).base64url(payload).signature - no library
+// needed to read claims back out client-side.
+function decodeClaims(token) {
+  const payload = token.split('.')[1]
+  const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
+  return JSON.parse(json)
+}
+
+function clearCallbackParams() {
+  const url = new URL(window.location.href)
+  url.search = ''
+  window.history.replaceState({}, '', url.toString())
+}
+
+function randomUrlSafeString() {
+  return base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)))
+}
+
+async function sha256Base64Url(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return base64UrlEncode(new Uint8Array(digest))
+}
+
+function base64UrlEncode(bytes) {
+  const binary = String.fromCharCode(...bytes)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
