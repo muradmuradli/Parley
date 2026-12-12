@@ -25,13 +25,21 @@ yours differs.
 
 ## Trying it out
 
-Click "Sign in with Keycloak" — it redirects to Keycloak's own login page, not a
+Click "Sign in with Keycloak" — it redirects to Keycloak's own login page (styled
+to match Parley, not Keycloak's default look — see "Login pages" below), not a
 form on this site. The local realm has two test users: `testuser`/`testpass` and
 `testuser2`/`testpass2`. Sign in as each in a separate browser tab (session state
 is kept in `sessionStorage`, scoped per tab, specifically so this works — a normal
 tab and a private window aren't needed for it anymore). Each screen shows your own
 user id — copy it from one tab and paste it as the "Recipient user id" in the
 other to send a message that way.
+
+Registration is also open: from the login page, "Register" creates a new account
+(email + username + password) and sends a verification email before the account
+can sign in. Locally there's no real mail server — the infra stack runs
+[Mailpit](https://mailpit.axllent.org/) as a disposable SMTP catcher, so
+verification and password-reset emails show up at http://localhost:8025 instead
+of actually being delivered.
 
 A page reload stays signed in (the session, including the refresh token, is kept
 in that tab's `sessionStorage`); closing the tab signs out.
@@ -65,3 +73,24 @@ a browser app can't keep one — with both the standard (Authorization Code) flo
 and direct access grants (Resource Owner Password Credentials) enabled; the latter
 is kept only for the `curl`-based manual testing in `realtime-gateway`'s README,
 not used by this app.
+
+## Login pages
+
+Keycloak's own pages (sign in, register, forgot/reset password, verify email) run
+a custom theme — `infra/keycloak/themes/parley/login/` — so they look like part of
+Parley instead of stock Keycloak. The theme only restyles the HTML/CSS around
+Keycloak's own templates (`parent=keycloak.v2` in `theme.properties`); the actual
+form fields, CSRF handling, password rules and redirect logic are all still
+Keycloak's, untouched — this app still never sees a password.
+
+A couple of things that don't perfectly match the theme's visual mockup, by
+Keycloak's own design rather than a limitation of the theme:
+- Registration requires a "confirm password" field (the mockup didn't have one);
+  Keycloak's registration form always validates it.
+- After requesting a password reset, Keycloak shows the confirmation message back
+  on the sign-in page (not a dedicated "check your inbox" screen) — that's where
+  Keycloak's reset-credentials flow redirects to, by default.
+- The one-time "email verified" / "link already used" pages fall back to
+  Keycloak's own generic confirmation template (not reskinned beyond fonts and
+  colors) rather than the theme's custom per-page layout — those are rendered
+  from `base` theme, not `login.ftl`-style page files, at this point in the flow.

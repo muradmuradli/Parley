@@ -71,11 +71,25 @@ services:
       - "8080:8080"
     volumes:
       - ./keycloak/parley-realm.json:/opt/keycloak/data/import/parley-realm.json
+      - ./keycloak/themes/parley:/opt/keycloak/themes/parley
+    depends_on:
+      - mailpit
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/8080"]
       interval: 10s
       timeout: 5s
       retries: 15
+
+  # Fake SMTP catcher for local dev: Keycloak's "verify email" and "forgot
+  # password" flows need a real mail server to send to. Mailpit accepts any
+  # mail sent to it and shows it in a web UI instead of actually delivering it.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: parley-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP, what Keycloak sends to
+      - "8025:8025" # web UI, where the "sent" emails actually show up
 
 volumes:
   postgres-data:

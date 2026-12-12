@@ -1,0 +1,614 @@
+/* Parley Keycloak login theme
+   Visual language borrowed from the Parley product mockup: warm cream
+   background, terracotta primary, DM Sans body / Instrument Serif display. */
+
+:root {
+  --pl-radius: 0.75rem;
+  --pl-background: oklch(0.978 0.009 82);
+  --pl-foreground: oklch(0.24 0.025 55);
+  --pl-card: oklch(0.995 0.004 80);
+  --pl-primary: oklch(0.61 0.16 35);
+  --pl-primary-foreground: oklch(0.99 0.006 75);
+  --pl-secondary: oklch(0.94 0.016 77);
+  --pl-secondary-foreground: oklch(0.31 0.025 55);
+  --pl-muted-foreground: oklch(0.51 0.025 65);
+  --pl-accent: oklch(0.935 0.032 48);
+  --pl-accent-foreground: oklch(0.34 0.055 38);
+  --pl-destructive: oklch(0.55 0.19 27);
+  --pl-destructive-foreground: oklch(0.99 0.006 75);
+  --pl-border: oklch(0.89 0.016 70);
+  --pl-input: oklch(0.865 0.018 70);
+  --pl-ring: oklch(0.61 0.16 35 / 45%);
+  --pl-auth-panel: oklch(0.947 0.019 78);
+  --pl-success: oklch(0.51 0.1 155);
+  --pl-success-foreground: oklch(0.985 0.008 145);
+  --pl-shadow-card: 0 20px 50px -30px oklch(0.3 0.03 55 / 35%);
+  --pl-font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --pl-font-display: "Instrument Serif", Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--pl-background);
+  color: var(--pl-foreground);
+  font-family: var(--pl-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+}
+
+/* ---------- shell / two-column layout ---------- */
+
+.parley-shell-container {
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 1024px) {
+  .parley-shell-container {
+    grid-template-columns: minmax(0, 1.05fr) minmax(480px, 0.95fr);
+  }
+}
+
+.parley-brand-panel {
+  display: none;
+  position: relative;
+  overflow: hidden;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--pl-auth-panel);
+  border-right: 1px solid var(--pl-border);
+  padding: 3rem;
+}
+
+@media (min-width: 1024px) {
+  .parley-brand-panel { display: flex; }
+}
+
+@media (min-width: 1280px) {
+  .parley-brand-panel { padding: 4rem; }
+}
+
+.parley-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-decoration: none;
+  color: var(--pl-foreground);
+}
+
+.parley-brand-mark {
+  width: 2rem;
+  height: 2rem;
+  color: var(--pl-primary);
+  flex-shrink: 0;
+}
+
+.parley-brand-name {
+  font-family: var(--pl-font-display);
+  font-size: 1.55rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.parley-brand-pitch {
+  position: relative;
+  z-index: 1;
+  max-width: 520px;
+  padding: 3rem 0;
+}
+
+.parley-brand-kicker {
+  margin: 0 0 1.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: var(--pl-muted-foreground);
+}
+
+.parley-brand-headline {
+  margin: 0;
+  font-family: var(--pl-font-display);
+  font-weight: 500;
+  font-size: clamp(2.8rem, 4.4vw, 4.75rem);
+  line-height: 1.03;
+  letter-spacing: -0.055em;
+  color: var(--pl-foreground);
+}
+
+.parley-brand-headline em {
+  font-style: italic;
+  color: var(--pl-primary);
+}
+
+.parley-brand-copy {
+  max-width: 28rem;
+  margin: 1.75rem 0 0;
+  font-size: 1rem;
+  line-height: 1.75rem;
+  color: var(--pl-muted-foreground);
+}
+
+.parley-brand-rule {
+  margin-top: 3rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+  color: var(--pl-muted-foreground);
+}
+
+.parley-brand-rule span {
+  display: inline-block;
+  width: 2.5rem;
+  height: 1px;
+  background: var(--pl-border);
+}
+
+.parley-brand-sample {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.parley-sample-bubble {
+  max-width: 320px;
+  border-radius: 1rem;
+  border-bottom-left-radius: 0.375rem;
+  border: 1px solid var(--pl-border);
+  background: var(--pl-card);
+  box-shadow: var(--pl-shadow-card);
+  padding: 1.25rem;
+}
+
+.parley-sample-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.parley-sample-avatar {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: var(--pl-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.parley-sample-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.parley-sample-time {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--pl-muted-foreground);
+}
+
+.parley-sample-text {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+  color: var(--pl-muted-foreground);
+}
+
+/* ---------- right-hand form panel ---------- */
+
+.parley-panel-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding: 1.5rem 1.5rem 1.5rem;
+}
+
+@media (min-width: 640px) {
+  .parley-panel-form { padding-left: 2.5rem; padding-right: 2.5rem; }
+}
+
+@media (min-width: 1024px) {
+  .parley-panel-form { padding-left: 3rem; padding-right: 3rem; }
+}
+
+.parley-mobile-brand {
+  padding-top: 0.5rem;
+}
+
+@media (min-width: 1024px) {
+  .parley-mobile-brand { display: none; }
+}
+
+.parley-form-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2.5rem 0;
+}
+
+.parley-panel-body {
+  width: 100%;
+  max-width: 400px;
+}
+
+.parley-footer-tagline {
+  margin: 1.5rem 0 0;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  color: var(--pl-muted-foreground);
+}
+
+/* ---------- headings / copy ---------- */
+
+.parley-page-title {
+  font-family: var(--pl-font-display);
+  font-size: 2.25rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin-bottom: 1.5rem;
+}
+
+.parley-eyebrow {
+  margin: 0 0 0.75rem;
+  font-family: var(--pl-font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1.4;
+  color: var(--pl-primary);
+}
+
+.parley-h1 {
+  margin: 0;
+  font-family: var(--pl-font-display);
+  font-weight: 500;
+  font-size: 2.75rem;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.parley-subtitle {
+  font-family: var(--pl-font-sans);
+  letter-spacing: normal;
+  margin: 0.75rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  color: var(--pl-muted-foreground);
+}
+
+.parley-result-icon {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  margin: 0 auto 1.5rem;
+  border-radius: 999px;
+  font-size: 1.75rem;
+  background: var(--pl-accent);
+  color: var(--pl-primary);
+}
+
+.parley-result-icon-success {
+  background: var(--pl-success);
+  color: var(--pl-success-foreground);
+}
+
+.parley-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 1.75rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--pl-muted-foreground);
+  text-decoration: none;
+}
+
+.parley-back-link:hover {
+  color: var(--pl-foreground);
+}
+
+.instruction {
+  font-size: 0.9375rem;
+  line-height: 1.6rem;
+  color: var(--pl-muted-foreground);
+}
+
+/* ---------- alerts / notices ---------- */
+
+.parley-alert {
+  margin: 1.25rem 0;
+  border-radius: var(--pl-radius);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.parley-alert-error {
+  border: 1px solid color-mix(in oklch, var(--pl-destructive) 20%, transparent);
+  background: color-mix(in oklch, var(--pl-destructive) 8%, transparent);
+  color: var(--pl-destructive);
+}
+
+.parley-alert-success {
+  border: 1px solid color-mix(in oklch, var(--pl-success) 25%, transparent);
+  background: color-mix(in oklch, var(--pl-success) 10%, transparent);
+  color: var(--pl-success);
+}
+
+.parley-alert-warning,
+.parley-alert-info {
+  border: 1px solid var(--pl-border);
+  background: var(--pl-secondary);
+  color: var(--pl-secondary-foreground);
+}
+
+/* ---------- form / fields ---------- */
+
+.parley-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.parley-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.parley-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.parley-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--pl-foreground);
+}
+
+.parley-required {
+  color: var(--pl-destructive);
+  margin-left: 0.15rem;
+}
+
+.parley-input {
+  display: flex;
+  align-items: center;
+  height: 3rem;
+  width: 100%;
+  border-radius: var(--pl-radius);
+  border: 1px solid var(--pl-input);
+  background: var(--pl-background);
+  padding: 0 1rem;
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+
+.parley-input:focus-within {
+  border-color: var(--pl-primary);
+  box-shadow: 0 0 0 3px var(--pl-ring);
+}
+
+.parley-input.parley-has-error {
+  border-color: var(--pl-destructive);
+}
+
+.parley-input input,
+.parley-input select,
+.parley-readonly input {
+  all: unset;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  font-size: 0.9375rem;
+}
+
+.parley-input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.parley-input-group-item {
+  width: 100%;
+}
+
+.parley-input-group-item.parley-fill {
+  flex: 1;
+}
+
+.parley-input-group-item:has(.parley-visibility-toggle) {
+  position: absolute;
+  right: 0.4rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: auto;
+}
+
+.parley-visibility-toggle {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  background: transparent;
+  border-radius: 0.5rem;
+  color: var(--pl-muted-foreground);
+  cursor: pointer;
+}
+
+.parley-visibility-toggle:hover {
+  background: var(--pl-accent);
+  color: var(--pl-foreground);
+}
+
+.parley-visibility-toggle i.fas {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.parley-visibility-toggle i.fa-eye {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+}
+
+.parley-visibility-toggle i.fa-eye-slash {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.3 21.3 0 0 1 5.06-6.06M9.9 4.24A10.4 10.4 0 0 1 12 4c7 0 11 8 11 8a21.4 21.4 0 0 1-2.16 3.19m-6.2-1.07a3 3 0 1 1-4.24-4.24'/%3E%3Cline x1='1' y1='1' x2='23' y2='23'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.3 21.3 0 0 1 5.06-6.06M9.9 4.24A10.4 10.4 0 0 1 12 4c7 0 11 8 11 8a21.4 21.4 0 0 1-2.16 3.19m-6.2-1.07a3 3 0 1 1-4.24-4.24'/%3E%3Cline x1='1' y1='1' x2='23' y2='23'/%3E%3C/svg%3E");
+}
+
+.parley-helper {
+  margin-top: -0.1rem;
+}
+
+.parley-helper-item-text a {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--pl-muted-foreground);
+  text-decoration: none;
+}
+
+.parley-helper-item-text a:hover {
+  color: var(--pl-primary);
+}
+
+.parley-error-text {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.8125rem;
+  color: var(--pl-destructive);
+}
+
+.parley-required-legend {
+  margin: 0 0 1rem;
+  font-size: 0.8rem;
+  color: var(--pl-muted-foreground);
+}
+
+.parley-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.parley-checkbox-input {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--pl-primary);
+}
+
+/* ---------- buttons ---------- */
+
+.parley-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 3rem;
+  padding: 0 1.5rem;
+  border-radius: 0.75rem;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+
+.parley-button-primary {
+  background: var(--pl-primary);
+  color: var(--pl-primary-foreground);
+}
+
+.parley-button-primary:hover {
+  opacity: 0.92;
+}
+
+.parley-button-secondary {
+  background: var(--pl-secondary);
+  color: var(--pl-secondary-foreground);
+}
+
+.parley-button-secondary:hover {
+  opacity: 0.85;
+}
+
+.parley-button-link {
+  background: transparent;
+  color: var(--pl-primary);
+  height: auto;
+  padding: 0;
+}
+
+.parley-button-block {
+  width: 100%;
+}
+
+.parley-action-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.parley-form-buttons {
+  margin-top: 0.25rem;
+}
+
+/* ---------- footer links under forms ---------- */
+
+.parley-switch-line {
+  margin: 2rem 0 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--pl-muted-foreground);
+}
+
+.parley-switch-line a,
+.parley-form-options-wrapper a {
+  font-weight: 600;
+  color: var(--pl-foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--pl-border);
+  text-underline-offset: 4px;
+}
+
+.parley-switch-line a:hover,
+.parley-form-options-wrapper a:hover {
+  color: var(--pl-primary);
+}
+
+.parley-footer-band,
+.parley-footer-band-item {
+  display: contents;
+}

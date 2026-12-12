@@ -32,7 +32,8 @@ function App() {
   const refreshTimer = useRef(null)
 
   // Runs once on load: either finishes a Keycloak redirect, restores a
-  // session that survived a page refresh, or starts signed-out.
+  // session that survived a page refresh, or sends the browser straight to
+  // Keycloak's own login page - there's no local landing page to show first.
   useEffect(() => {
     async function init() {
       if (isAuthCallback()) {
@@ -42,6 +43,8 @@ function App() {
           setSession(fresh)
           setStatus('signed-in')
         } catch (err) {
+          // Don't auto-redirect here: looping straight back into Keycloak
+          // would hide whatever actually went wrong from the user.
           setError(err.message)
           setStatus('signed-out')
         }
@@ -50,7 +53,7 @@ function App() {
 
       const stored = loadStoredSession()
       if (!stored) {
-        setStatus('signed-out')
+        startLogin()
         return
       }
       if (stored.expiresAt > Date.now() + 5_000) {
@@ -65,7 +68,7 @@ function App() {
         setStatus('signed-in')
       } catch {
         clearStoredSession()
-        setStatus('signed-out')
+        startLogin()
       }
     }
     init()
@@ -97,32 +100,29 @@ function App() {
     if (session) await logout(session.refreshToken)
     clearStoredSession()
     setSession(null)
-    setStatus('signed-out')
-  }
-
-  if (status === 'loading') {
-    return (
-      <div className="login-screen">
-        <h1>Parley</h1>
-        <p className="hint">Loading...</p>
-      </div>
-    )
+    startLogin()
   }
 
   if (status === 'signed-in' && session) {
     return <Chat session={session} onLogout={handleLogout} />
   }
 
+  // Reached only when a Keycloak redirect came back with an error - every
+  // other case either shows Chat above or has already navigated away to
+  // Keycloak's login page via startLogin(), so there's nothing to render.
+  if (error) {
+    return (
+      <div className="login-screen">
+        <h1>Parley</h1>
+        <p className="error">{error}</p>
+        <button onClick={startLogin}>Try again</button>
+      </div>
+    )
+  }
+
   return (
     <div className="login-screen">
-      <h1>Parley</h1>
-      <button onClick={startLogin}>Sign in with Keycloak</button>
-      {error && <p className="error">{error}</p>}
-      <p className="hint">
-        Local dev users: <code>testuser</code>/<code>testpass</code> and{' '}
-        <code>testuser2</code>/<code>testpass2</code>. Sign in as each in a
-        separate browser tab to chat between them.
-      </p>
+      <p className="hint">Loading...</p>
     </div>
   )
 }
