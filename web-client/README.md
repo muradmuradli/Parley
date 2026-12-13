@@ -25,14 +25,16 @@ yours differs.
 
 ## Trying it out
 
-Click "Sign in with Keycloak" — it redirects to Keycloak's own login page (styled
-to match Parley, not Keycloak's default look — see "Login pages" below), not a
-form on this site. The local realm has two test users: `testuser`/`testpass` and
-`testuser2`/`testpass2`. Sign in as each in a separate browser tab (session state
-is kept in `sessionStorage`, scoped per tab, specifically so this works — a normal
-tab and a private window aren't needed for it anymore). Each screen shows your own
-user id — copy it from one tab and paste it as the "Recipient user id" in the
-other to send a message that way.
+Opening the app sends you straight to Keycloak's own login page (styled to match
+Parley, not Keycloak's default look — see "Login pages" below) — there's no local
+landing page or button first. Signed in already (a valid session in
+`sessionStorage`)? You land straight in the chat instead. The local realm has two
+test users: `testuser`/`testpass` and `testuser2`/`testpass2`. Sign in as each in a
+separate browser tab (session state is kept in `sessionStorage`, scoped per tab,
+specifically so this works — a normal tab and a private window aren't needed for
+it anymore). Search for the other by username in the box above the message list
+and pick them from the results to start messaging — no more copying user ids
+between tabs.
 
 Registration is also open: from the login page, "Register" creates a new account
 (email + username + password) and sends a verification email before the account
@@ -73,6 +75,17 @@ a browser app can't keep one — with both the standard (Authorization Code) flo
 and direct access grants (Resource Owner Password Credentials) enabled; the latter
 is kept only for the `curl`-based manual testing in `realtime-gateway`'s README,
 not used by this app.
+
+## Finding people
+
+Typing in the search box calls `message-service`'s `GET /api/users/search`,
+debounced by 250ms. That endpoint doesn't look users up in its own database —
+there isn't one for profiles yet — it proxies the query to Keycloak's admin API,
+authenticating as its own service-account client (`message-service`, client
+credentials grant) rather than the caller's token, since a browser can't be
+trusted with admin-level Keycloak access. The caller still needs a valid session
+token to use the endpoint at all; they just don't need Keycloak admin rights to
+search by username.
 
 ## Login pages
 

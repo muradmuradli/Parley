@@ -1,12 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchHistory, GATEWAY_WS_URL } from './api'
+import { fetchHistory, GATEWAY_WS_URL, searchUsers } from './api'
 
 export default function Chat({ session, onLogout }) {
-  const [recipientId, setRecipientId] = useState('')
+  const [recipient, setRecipient] = useState(null) // { id, username } | null
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState([])
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState([])
   const [status, setStatus] = useState('connecting')
   const socketRef = useRef(null)
+
+  // Debounced username search - message-service proxies this to Keycloak's
+  // admin API server-side, since the browser can't be trusted with that.
+  useEffect(() => {
+    const query = searchQuery.trim()
+    if (!query) {
+      setSearchResults([])
+      return undefined
+    }
+    const timer = setTimeout(() => {
+      searchUsers(session.accessToken, query)
+        .then(setSearchResults)
+        .catch(() => setSearchResults([]))
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [searchQuery, session.accessToken])
 
   useEffect(() => {
     // Prepended rather than replacing the array outright, so a live message
@@ -76,32 +94,69 @@ export default function Chat({ session, onLogout }) {
 
   function send(event) {
     event.preventDefault()
-    if (!recipientId.trim() || !draft.trim()) return
+    if (!recipient || !draft.trim()) return
     if (socketRef.current?.readyState !== WebSocket.OPEN) return
 
-    socketRef.current.send(JSON.stringify({ recipientId, content: draft }))
+    socketRef.current.send(JSON.stringify({ recipientId: recipient.id, content: draft }))
     setMessages((prev) => [
       ...prev,
-      { kind: 'sent', senderId: session.userId, recipientId, content: draft, sentAt: new Date().toISOString() },
+      {
+        kind: 'sent',
+        senderId: session.userId,
+        recipientId: recipient.id,
+        content: draft,
+        sentAt: new Date().toISOString(),
+      },
     ])
     setDraft('')
+  }
+
+  function pickRecipient(user) {
+    setRecipient(user)
+    setSearchQuery('')
+    setSearchResults([])
   }
 
   return (
     <div className="chat-screen">
       <header>
         <div>
-          <strong>Signed in as:</strong> <code>{session.userId}</code>
+          <strong>Signed in as:</strong> @{session.username ?? session.userId}
         </div>
         <div className="status">
           status: {status} <button onClick={onLogout}>Sign out</button>
         </div>
       </header>
 
-      <p className="hint">
-        Copy your user id above and paste it as the recipient id in the other
-        browser tab to send messages back this way.
-      </p>
+      <div className="recipient-picker">
+        {recipient ? (
+          <p className="hint">
+            Chatting with <strong>@{recipient.username}</strong>{' '}
+            <button type="button" onClick={() => setRecipient(null)}>
+              Change
+            </button>
+          </p>
+        ) : (
+          <>
+            <input
+              placeholder="Search by username..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchResults.length > 0 && (
+              <ul className="search-results">
+                {searchResults.map((user) => (
+                  <li key={user.id}>
+                    <button type="button" onClick={() => pickRecipient(user)}>
+                      @{user.username}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
 
       <div className="messages">
         {messages.length === 0 && <p className="hint">No messages yet.</p>}
@@ -124,16 +179,14 @@ export default function Chat({ session, onLogout }) {
 
       <form className="composer" onSubmit={send}>
         <input
-          placeholder="Recipient user id"
-          value={recipientId}
-          onChange={(e) => setRecipientId(e.target.value)}
-        />
-        <input
-          placeholder="Message"
+          placeholder={recipient ? 'Message' : 'Pick someone to message first'}
           value={draft}
+          disabled={!recipient}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="submit">Send</button>
+        <button type="submit" disabled={!recipient}>
+          Send
+        </button>
       </form>
     </div>
   )

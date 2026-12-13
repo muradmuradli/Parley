@@ -122,12 +122,27 @@ export async function fetchHistory(accessToken) {
   return response.json()
 }
 
+// message-service looks this up via its own Keycloak service account - the
+// browser never gets admin-level Keycloak access itself.
+export async function searchUsers(accessToken, query) {
+  const url = new URL(`${MESSAGE_SERVICE_URL}/api/users/search`)
+  url.searchParams.set('q', query)
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) {
+    throw new Error(`Failed to search users: ${response.status}`)
+  }
+  return response.json()
+}
+
 function toSession(tokenResponse) {
   const claims = decodeClaims(tokenResponse.access_token)
   return {
     accessToken: tokenResponse.access_token,
     refreshToken: tokenResponse.refresh_token,
     userId: claims.sub,
+    username: claims.preferred_username,
     expiresAt: claims.exp * 1000,
   }
 }

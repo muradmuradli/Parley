@@ -41,9 +41,26 @@
       "attributes": {
         "pkce.code.challenge.method": "S256"
       }
+    },
+    {
+      "clientId": "message-service",
+      "enabled": true,
+      "publicClient": false,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
     }
   ],
   "users": [
+    {
+      "username": "service-account-message-service",
+      "enabled": true,
+      "serviceAccountClientId": "message-service",
+      "clientRoles": {
+        "realm-management": ["view-users"]
+      }
+    },
     {
       "username": "testuser",
       "enabled": true,
