@@ -32,9 +32,9 @@ landing page or button first. Signed in already (a valid session in
 test users: `testuser`/`testpass` and `testuser2`/`testpass2`. Sign in as each in a
 separate browser tab (session state is kept in `sessionStorage`, scoped per tab,
 specifically so this works — a normal tab and a private window aren't needed for
-it anymore). Search for the other by username in the box above the message list
-and pick them from the results to start messaging — no more copying user ids
-between tabs.
+it anymore). The sidebar lists everyone you've already messaged, newest first;
+click "New" to search for someone by username and start a conversation with them
+instead.
 
 Registration is also open: from the login page, "Register" creates a new account
 (email + username + password) and sends a verification email before the account
@@ -48,9 +48,10 @@ in that tab's `sessionStorage`); closing the tab signs out.
 
 ## Known limitations
 
-- History is a single flat timeline (everything you've sent or received,
-  across every other user), not per-conversation threads — there's no concept
-  of "a chat with X" yet, just one list.
+- The conversation list is derived from history on load, not stored as its own
+  concept server-side — fine at this scale, but it means message-service
+  re-groups the caller's whole history into "last message per other party" on
+  every request rather than reading a precomputed list.
 
 If the WebSocket drops — the gateway restarts, a network blip — the client
 reconnects on its own with capped exponential backoff; the status indicator

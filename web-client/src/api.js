@@ -122,6 +122,18 @@ export async function fetchHistory(accessToken) {
   return response.json()
 }
 
+// One row per person the caller has exchanged messages with, newest first -
+// message-service derives this from history itself, usernames included.
+export async function fetchConversations(accessToken) {
+  const response = await fetch(`${MESSAGE_SERVICE_URL}/api/messages/conversations`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) {
+    throw new Error(`Failed to load conversations: ${response.status}`)
+  }
+  return response.json()
+}
+
 // message-service looks this up via its own Keycloak service account - the
 // browser never gets admin-level Keycloak access itself.
 export async function searchUsers(accessToken, query) {

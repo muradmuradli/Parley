@@ -1,17 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchHistory, GATEWAY_WS_URL, searchUsers } from './api'
+import { fetchConversations, fetchHistory, GATEWAY_WS_URL, searchUsers } from './api'
 
 export default function Chat({ session, onLogout }) {
-  const [recipient, setRecipient] = useState(null) // { id, username } | null
+  const [conversations, setConversations] = useState([])
+  const [recipient, setRecipient] = useState(null) // { id, username } | null - the open thread
+  const [showSearch, setShowSearch] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState([])
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState([])
+  const [errors, setErrors] = useState([])
   const [status, setStatus] = useState('connecting')
   const socketRef = useRef(null)
 
-  // Debounced username search - message-service proxies this to Keycloak's
-  // admin API server-side, since the browser can't be trusted with that.
+  useEffect(() => {
+    fetchConversations(session.accessToken)
+      .then(setConversations)
+      .catch((err) => setErrors((prev) => [...prev, err.message]))
+  }, [session.accessToken])
+
+  // Debounced username search, for starting a conversation with someone not
+  // already in the sidebar - message-service proxies this to Keycloak's admin
+  // API server-side, since the browser can't be trusted with that.
   useEffect(() => {
     const query = searchQuery.trim()
     if (!query) {
@@ -37,9 +47,7 @@ export default function Chat({ session, onLogout }) {
         }))
         setMessages((prev) => [...past, ...prev])
       })
-      .catch((err) => {
-        setMessages((prev) => [...prev, { kind: 'error', text: err.message }])
-      })
+      .catch((err) => setErrors((prev) => [...prev, err.message]))
   }, [session.accessToken, session.userId])
 
   useEffect(() => {
@@ -76,10 +84,29 @@ export default function Chat({ session, onLogout }) {
       socket.onmessage = (event) => {
         const payload = JSON.parse(event.data)
         if (payload.error) {
-          setMessages((prev) => [...prev, { kind: 'error', text: payload.error }])
+          setErrors((prev) => [...prev, payload.error])
           return
         }
         setMessages((prev) => [...prev, { kind: 'received', ...payload }])
+
+        let knownSender = true
+        setConversations((prev) => {
+          const existing = prev.find((c) => c.otherUserId === payload.senderId)
+          knownSender = Boolean(existing)
+          if (!existing) return prev
+          const rest = prev.filter((c) => c.otherUserId !== payload.senderId)
+          return [
+            { ...existing, lastMessage: payload.content, lastMessageAt: payload.sentAt, lastMessageFromMe: false },
+            ...rest,
+          ]
+        })
+        // First message from someone new - their username isn't known here,
+        // so re-fetch the list and let message-service resolve it via Keycloak.
+        if (!knownSender) {
+          fetchConversations(session.accessToken)
+            .then(setConversations)
+            .catch((err) => setErrors((prev) => [...prev, err.message]))
+        }
       }
     }
 
@@ -97,25 +124,36 @@ export default function Chat({ session, onLogout }) {
     if (!recipient || !draft.trim()) return
     if (socketRef.current?.readyState !== WebSocket.OPEN) return
 
+    const sentAt = new Date().toISOString()
     socketRef.current.send(JSON.stringify({ recipientId: recipient.id, content: draft }))
     setMessages((prev) => [
       ...prev,
-      {
-        kind: 'sent',
-        senderId: session.userId,
-        recipientId: recipient.id,
-        content: draft,
-        sentAt: new Date().toISOString(),
-      },
+      { kind: 'sent', senderId: session.userId, recipientId: recipient.id, content: draft, sentAt },
     ])
+    setConversations((prev) => {
+      const rest = prev.filter((c) => c.otherUserId !== recipient.id)
+      return [
+        { otherUserId: recipient.id, otherUsername: recipient.username, lastMessage: draft, lastMessageAt: sentAt, lastMessageFromMe: true },
+        ...rest,
+      ]
+    })
     setDraft('')
   }
 
-  function pickRecipient(user) {
+  function openThread(user) {
     setRecipient(user)
+    setShowSearch(false)
     setSearchQuery('')
     setSearchResults([])
   }
+
+  function dismissError(index) {
+    setErrors((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const threadMessages = recipient
+    ? messages.filter((m) => m.senderId === recipient.id || m.recipientId === recipient.id)
+    : []
 
   return (
     <div className="chat-screen">
@@ -128,66 +166,98 @@ export default function Chat({ session, onLogout }) {
         </div>
       </header>
 
-      <div className="recipient-picker">
-        {recipient ? (
-          <p className="hint">
-            Chatting with <strong>@{recipient.username}</strong>{' '}
-            <button type="button" onClick={() => setRecipient(null)}>
-              Change
+      {errors.length > 0 && (
+        <div className="errors">
+          {errors.map((text, i) => (
+            <div key={i} className="error-banner">
+              <span>Error: {text}</span>
+              <button type="button" onClick={() => dismissError(i)}>
+                Dismiss
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="chat-body">
+        <aside className="sidebar">
+          <div className="sidebar-header">
+            <h2>Conversations</h2>
+            <button type="button" onClick={() => setShowSearch((s) => !s)}>
+              {showSearch ? 'Cancel' : 'New'}
             </button>
-          </p>
-        ) : (
-          <>
-            <input
-              placeholder="Search by username..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            {searchResults.length > 0 && (
-              <ul className="search-results">
-                {searchResults.map((user) => (
-                  <li key={user.id}>
-                    <button type="button" onClick={() => pickRecipient(user)}>
-                      @{user.username}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="messages">
-        {messages.length === 0 && <p className="hint">No messages yet.</p>}
-        {messages.map((m, i) => (
-          <div key={i} className={`message ${m.kind}`}>
-            {m.kind === 'error' ? (
-              <span>Error: {m.text}</span>
-            ) : (
-              <>
-                <span className="meta">
-                  {m.kind === 'sent' ? 'to' : 'from'}{' '}
-                  <code>{m.kind === 'sent' ? m.recipientId : m.senderId}</code>
-                </span>
-                <span className="content">{m.content}</span>
-              </>
-            )}
           </div>
-        ))}
-      </div>
 
-      <form className="composer" onSubmit={send}>
-        <input
-          placeholder={recipient ? 'Message' : 'Pick someone to message first'}
-          value={draft}
-          disabled={!recipient}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-        <button type="submit" disabled={!recipient}>
-          Send
-        </button>
-      </form>
+          {showSearch && (
+            <div className="recipient-picker">
+              <input
+                placeholder="Search by username..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                autoFocus
+              />
+              {searchResults.length > 0 && (
+                <ul className="search-results">
+                  {searchResults.map((user) => (
+                    <li key={user.id}>
+                      <button type="button" onClick={() => openThread(user)}>
+                        @{user.username}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <ul className="conversation-list">
+            {conversations.length === 0 && <li className="hint">No conversations yet.</li>}
+            {conversations.map((c) => (
+              <li key={c.otherUserId}>
+                <button
+                  type="button"
+                  className={recipient?.id === c.otherUserId ? 'active' : ''}
+                  onClick={() => openThread({ id: c.otherUserId, username: c.otherUsername })}
+                >
+                  <strong>@{c.otherUsername}</strong>
+                  <span className="preview">
+                    {c.lastMessageFromMe ? 'You: ' : ''}
+                    {c.lastMessage}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <section className="thread">
+          {recipient ? (
+            <>
+              <div className="thread-header">
+                Chatting with <strong>@{recipient.username}</strong>
+              </div>
+
+              <div className="messages">
+                {threadMessages.length === 0 && <p className="hint">No messages yet.</p>}
+                {threadMessages.map((m, i) => (
+                  <div key={i} className={`message ${m.kind}`}>
+                    <span className="content">{m.content}</span>
+                  </div>
+                ))}
+              </div>
+
+              <form className="composer" onSubmit={send}>
+                <input placeholder="Message" value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <button type="submit">Send</button>
+              </form>
+            </>
+          ) : (
+            <div className="thread-empty">
+              <p className="hint">Pick a conversation, or start a new one, to begin messaging.</p>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   )
 }

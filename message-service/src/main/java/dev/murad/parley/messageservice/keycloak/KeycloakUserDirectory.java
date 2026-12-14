@@ -9,10 +9,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Looks up usernames via Keycloak's admin API, authenticating as this
@@ -62,6 +64,21 @@ public class KeycloakUserDirectory {
 				.filter(user -> Boolean.TRUE.equals(user.enabled()) && user.serviceAccountClientId() == null)
 				.map(user -> new UserSummary(user.id(), user.username()))
 				.toList();
+	}
+
+	// Used to label a conversation with the other party's username, given only
+	// the id a message's senderId/recipientId carries.
+	public Optional<UserSummary> findById(String id) {
+		try {
+			KeycloakUserRepresentation user = restClient.get()
+					.uri("/admin/realms/{realm}/users/{id}", realm, id)
+					.header(HttpHeaders.AUTHORIZATION, "Bearer " + currentToken())
+					.retrieve()
+					.body(KeycloakUserRepresentation.class);
+			return Optional.ofNullable(user).map(u -> new UserSummary(u.id(), u.username()));
+		} catch (RestClientException e) {
+			return Optional.empty();
+		}
 	}
 
 	private synchronized String currentToken() {

@@ -58,6 +58,21 @@ whoever the bearer token's `sub` claim says it is — there's no id parameter, s
 there's no way to request another user's history. See `realtime-gateway`'s README
 for how to get a token from Keycloak.
 
+## Conversations API
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8082/api/messages/conversations
+```
+
+Returns `[{otherUserId, otherUsername, lastMessage, lastMessageAt, lastMessageFromMe}]`,
+one row per person the caller has exchanged messages with, newest conversation
+first — the "who have I talked to" list a client renders as a sidebar, next to the
+flat `history` endpoint's single timeline. Derived from `history` itself (grouped
+by the other party, keeping each group's most recent message) rather than stored
+separately; `otherUsername` is resolved the same way the search endpoint resolves
+its results, one Keycloak admin lookup per distinct other party in the caller's
+history.
+
 ## User search API
 
 ```bash
@@ -79,7 +94,8 @@ admin rights in Keycloak themselves.
 - `kafka` — the inbound message event and listener that ingest and persist a
   message, plus the delivery event and publisher that queue it back out for
   `realtime-gateway` to deliver.
-- `web` — the history and user-search endpoints and the views they return.
+- `web` — the history, conversations and user-search endpoints and the views they
+  return.
 - `keycloak` — `KeycloakUserDirectory`, which talks to Keycloak's admin API on the
-  user-search endpoint's behalf.
+  user-search and conversations endpoints' behalf.
 - `config` — Spring Security/JWT wiring, mirroring `realtime-gateway`'s.
