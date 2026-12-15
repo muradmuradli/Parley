@@ -1,0 +1,187 @@
+# Parley
+
+A quiet, minimal direct-messenger. No feeds, no groups, no algorithmic anything —
+just finding someone by username and talking to them, one conversation at a time.
+
+Parley is a small distributed system, built less to be a product and more to work
+through the real problems that come with one: SSO you don't roll yourself, delivery
+that still finds you when you're connected to a different server than whoever sent
+the message, and a UI that treats the data it doesn't have (read receipts, typing
+indicators) as honestly as the data it does.
+
+![Parley's chat screen, showing a sidebar of conversations and an open thread](docs/screenshot.png)
+
+## What it does
+
+- **Sign in via Keycloak** — Authorization Code + PKCE, with Keycloak's own login,
+  registration, and password-reset pages restyled to look like part of Parley
+  rather than stock Keycloak.
+- **Find someone and talk to them** — search by username, start a conversation,
+  and see it appear as a thread in the sidebar alongside everyone else you've
+  messaged, newest first.
+- **Real-time delivery** — messages arrive over a WebSocket the instant they're
+  sent, to whichever server instance the recipient happens to be connected to.
+- **Presence** — a small dot on an avatar shows whether that person is online
+  right now, kept live over the same WebSocket, no polling.
+- **Responsive, down to the transition** — below 768px, the sidebar and the open
+  thread become two full-width panes instead of a cramped split view, and moving
+  between them slides like a native app's navigation stack, not an instant swap.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Client
+        web[web-client<br/>React SPA]
+    end
+
+    subgraph Identity
+        kc[Keycloak<br/>auth + user directory]
+    end
+
+    subgraph Backend
+        gw[realtime-gateway<br/>WebSocket + presence]
+        ms[message-service<br/>REST + persistence]
+    end
+
+    subgraph Infra
+        pg[(Postgres)]
+        redis[(Redis)]
+        kafka[(Kafka)]
+    end
+
+    web -- "Auth Code + PKCE" --> kc
+    web -- "WebSocket: send/receive,<br/>presence" --> gw
+    web -- "REST: history, conversations,<br/>user search, presence snapshot" --> ms
+    web -- "REST: presence snapshot" --> gw
+
+    gw -- validates JWT --> kc
+    ms -- validates JWT,<br/>looks up usernames --> kc
+
+    gw -- "messages.outbound" --> kafka
+    kafka -- "messages.outbound" --> ms
+    ms -- "messages.delivery" --> kafka
+    kafka -- "messages.delivery" --> gw
+
+    ms --> pg
+    gw <-- "who's connected<br/>to which instance" --> redis
+```
+
+Two backend services, each with one job:
+
+- **`realtime-gateway`** holds the WebSocket connections, authenticates them at
+  handshake time, and knows — via Redis, shared across however many instances are
+  running — which instance holds which user's socket, so a delivery always finds
+  them regardless of which instance actually received it from Kafka.
+- **`message-service`** has no socket of its own. It consumes messages off Kafka,
+  persists them to Postgres, and serves the REST API a client uses for everything
+  that isn't a live event: history, the conversation list, and username search
+  (proxied to Keycloak's admin API, since there's no separate user profile store).
+
+Neither service talks to the other directly — Kafka is the only connection between
+them, which is what lets either one be restarted, redeployed, or scaled out without
+the other needing to know.
+
+## Sending a message
+
+```mermaid
+sequenceDiagram
+    participant A as Sender (browser)
+    participant GW as realtime-gateway
+    participant K as Kafka
+    participant MS as message-service
+    participant PG as Postgres
+    participant B as Recipient (browser)
+
+    A->>GW: WebSocket: {recipientId, content}
+    GW->>K: publish to messages.outbound
+    K->>MS: consume
+    MS->>PG: persist Message
+    MS->>K: publish DeliveryEvent to messages.delivery
+    K->>GW: consume
+    Note over GW: look up recipient's instance<br/>in Redis (PresenceRegistry)
+    GW->>B: push over recipient's WebSocket
+```
+
+A message is never echoed back to the sender over the socket — the sender adds it
+to their own view locally the moment they send it — and if the recipient isn't
+connected anywhere, the delivery is simply dropped; it's still sitting in Postgres
+for them to pick up via the history endpoint next time they're online.
+
+## Presence
+
+```mermaid
+sequenceDiagram
+    participant U as User connects
+    participant GW1 as realtime-gateway<br/>(instance A)
+    participant R as Redis
+    participant GW2 as realtime-gateway<br/>(instance B)
+    participant C as Everyone else connected
+
+    U->>GW1: WebSocket handshake
+    GW1->>R: presence:userId = instanceA
+    GW1->>R: publish on presence.events
+    R->>GW1: fan out (every instance subscribes)
+    R->>GW2: fan out
+    GW1->>C: push {type: presence, online: true}
+    GW2->>C: push {type: presence, online: true}
+```
+
+The same Redis record that `realtime-gateway` already needed for message routing
+(which instance holds which user's socket) doubles as the source of truth for
+presence. A connect or disconnect is broadcast once, over a channel every instance
+subscribes to, and each instance relays it to its own locally-connected clients —
+live, with a REST snapshot (`GET /api/presence`) only for seeding a client's state
+before it's seen any live events yet.
+
+## Tech stack
+
+| | |
+|---|---|
+| **Frontend** | React 19, Vite, plain CSS (no framework) |
+| **Backend** | Java 21, Spring Boot 4, Spring Security (OAuth2 resource server), Spring Data JPA, Spring for Apache Kafka, Spring Data Redis |
+| **Identity** | Keycloak 26 (Authorization Code + PKCE, custom theme) |
+| **Data & messaging** | PostgreSQL, Redis, Apache Kafka |
+| **Local infra** | Docker Compose (+ Mailpit as a disposable SMTP catcher for Keycloak's verification/reset emails) |
+
+## Repo layout
+
+| Service | What it's for | Docs |
+|---|---|---|
+| [`web-client`](web-client) | The React SPA — login, sidebar, threads, search, presence. | [README](web-client/README.md) |
+| [`realtime-gateway`](realtime-gateway) | WebSocket entry point: connections, delivery routing, presence. | [README](realtime-gateway/README.md) |
+| [`message-service`](message-service) | Persistence and REST API: history, conversations, user search. | [README](message-service/README.md) |
+| [`infra`](infra) | Docker Compose for Postgres, Redis, Kafka, Keycloak (with realm + theme), Mailpit. | — |
+
+Each service's own README goes into far more detail than this one — package
+layout, every endpoint, how multi-instance delivery actually works end to end —
+this one is the map, not the territory.
+
+## Running it locally
+
+```bash
+cd infra
+docker compose up -d
+```
+
+Then, in separate terminals:
+
+```bash
+cd message-service && ./mvnw spring-boot:run   # needs KEYCLOAK_ADMIN_CLIENT_SECRET - see its README
+cd realtime-gateway && ./mvnw spring-boot:run
+cd web-client && npm install && npm run dev
+```
+
+Open http://localhost:5173 — it redirects straight to Keycloak's login page. Two
+test users are seeded by the realm import: `testuser`/`testpass` and
+`testuser2`/`testpass2`. Sign in as each in separate tabs to try messaging between
+them.
+
+## What's deliberately not here
+
+No group chats, no media attachments, no message editing or deletion, no typing
+indicators, no read receipts. Some of these (typing indicators, read receipts) are
+natural next steps on top of the presence/delivery plumbing that already exists;
+others (groups, feeds) are out of scope for what Parley is trying to be. Where the
+UI doesn't have real data for something — delivery confirmation, for instance — it
+leaves the affordance out rather than faking it.
