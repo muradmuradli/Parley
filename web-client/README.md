@@ -88,6 +88,16 @@ trusted with admin-level Keycloak access. The caller still needs a valid session
 token to use the endpoint at all; they just don't need Keycloak admin rights to
 search by username.
 
+## Design
+
+The chat screen (sidebar of conversations + thread view) uses the same visual
+language as Keycloak's login pages — same fonts (DM Sans, Instrument Serif),
+same warm/terracotta color tokens, same rounded-corner and shadow treatment —
+so the two don't feel like different products stitched together. The tokens
+live as CSS custom properties (`--pl-*`) in `src/App.css`, independent copies
+of the ones in the Keycloak theme's `styles.css` since the two are served by
+different apps with no shared build step.
+
 ## Login pages
 
 Keycloak's own pages (sign in, register, forgot/reset password, verify email) run

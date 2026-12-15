@@ -1,6 +1,95 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchConversations, fetchHistory, GATEWAY_WS_URL, searchUsers } from './api'
 
+const AVATAR_TONES = [
+  { background: 'var(--pl-accent)', color: 'var(--pl-accent-foreground)' },
+  { background: 'var(--pl-secondary)', color: 'var(--pl-secondary-foreground)' },
+  { background: 'var(--pl-primary-tint)', color: 'var(--pl-primary)' },
+  { background: 'var(--pl-muted)', color: 'var(--pl-muted-foreground)' },
+]
+
+function toneForUsername(username) {
+  let hash = 0
+  for (let i = 0; i < username.length; i++) hash = (hash * 31 + username.charCodeAt(i)) >>> 0
+  return AVATAR_TONES[hash % AVATAR_TONES.length]
+}
+
+function Avatar({ username, size = 'md' }) {
+  return (
+    <span className={`avatar avatar-${size}`} style={toneForUsername(username)} aria-hidden="true">
+      {username.charAt(0).toUpperCase()}
+    </span>
+  )
+}
+
+function formatTime(iso) {
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  } catch {
+    return ''
+  }
+}
+
+const STATUS_LABELS = {
+  connecting: 'Connecting…',
+  connected: 'Connected',
+  reconnecting: 'Reconnecting…',
+  error: 'Connection error',
+}
+
+function ConnectionStatus({ status }) {
+  return (
+    <div className="connection-status">
+      <span className={`status-dot status-${status}`} aria-hidden="true" />
+      {STATUS_LABELS[status] ?? status}
+    </div>
+  )
+}
+
+function SearchIcon(props) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m21 21-4.3-4.3" />
+    </svg>
+  )
+}
+
+function PencilIcon(props) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  )
+}
+
+function SendIcon(props) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M12 19V5" />
+      <path d="m5 12 7-7 7 7" />
+    </svg>
+  )
+}
+
+function CloseIcon(props) {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M18 6 6 18" />
+      <path d="M6 6l12 12" />
+    </svg>
+  )
+}
+
+function BackIcon(props) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  )
+}
+
 export default function Chat({ session, onLogout }) {
   const [conversations, setConversations] = useState([])
   const [recipient, setRecipient] = useState(null) // { id, username } | null - the open thread
@@ -12,6 +101,7 @@ export default function Chat({ session, onLogout }) {
   const [errors, setErrors] = useState([])
   const [status, setStatus] = useState('connecting')
   const socketRef = useRef(null)
+  const searchInputRef = useRef(null)
 
   useEffect(() => {
     fetchConversations(session.accessToken)
@@ -140,11 +230,23 @@ export default function Chat({ session, onLogout }) {
     setDraft('')
   }
 
+  function handleComposerKeyDown(event) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      send(event)
+    }
+  }
+
   function openThread(user) {
     setRecipient(user)
     setShowSearch(false)
     setSearchQuery('')
     setSearchResults([])
+  }
+
+  function revealSearch() {
+    setShowSearch(true)
+    setTimeout(() => searchInputRef.current?.focus(), 0)
   }
 
   function dismissError(index) {
@@ -157,20 +259,11 @@ export default function Chat({ session, onLogout }) {
 
   return (
     <div className="chat-screen">
-      <header>
-        <div>
-          <strong>Signed in as:</strong> @{session.username ?? session.userId}
-        </div>
-        <div className="status">
-          status: {status} <button onClick={onLogout}>Sign out</button>
-        </div>
-      </header>
-
       {errors.length > 0 && (
         <div className="errors">
           {errors.map((text, i) => (
             <div key={i} className="error-banner">
-              <span>Error: {text}</span>
+              <span>{text}</span>
               <button type="button" onClick={() => dismissError(i)}>
                 Dismiss
               </button>
@@ -182,78 +275,180 @@ export default function Chat({ session, onLogout }) {
       <div className="chat-body">
         <aside className="sidebar">
           <div className="sidebar-header">
-            <h2>Conversations</h2>
-            <button type="button" onClick={() => setShowSearch((s) => !s)}>
-              {showSearch ? 'Cancel' : 'New'}
+            <a className="brand" href="/">
+              <svg viewBox="0 0 32 32" fill="none" className="brand-mark" aria-hidden="true">
+                <path
+                  d="M5 7.5A4.5 4.5 0 0 1 9.5 3h13A4.5 4.5 0 0 1 27 7.5v9a4.5 4.5 0 0 1-4.5 4.5H15l-6.75 5.25A1.5 1.5 0 0 1 5.85 25.3L5 21.5V7.5Z"
+                  fill="currentColor"
+                />
+                <path d="M10 9.5h12M10 14h8" stroke="var(--pl-primary-foreground)" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+              <span className="brand-name">parley</span>
+            </a>
+            <button type="button" className="icon-button" onClick={revealSearch} aria-label="Start a new conversation">
+              <PencilIcon />
             </button>
           </div>
 
-          {showSearch && (
-            <div className="recipient-picker">
+          <div className="search-row">
+            <label className="search-field">
+              <SearchIcon className="search-field-icon" />
               <input
-                placeholder="Search by username..."
+                ref={searchInputRef}
+                type="search"
+                placeholder="Find by @username"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                autoFocus
+                onChange={(e) => {
+                  setShowSearch(true)
+                  setSearchQuery(e.target.value)
+                }}
+                onFocus={() => setShowSearch(true)}
               />
-              {searchResults.length > 0 && (
-                <ul className="search-results">
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearchQuery('')
+                    setShowSearch(false)
+                  }}
+                >
+                  <CloseIcon />
+                </button>
+              )}
+            </label>
+          </div>
+
+          {showSearch && searchQuery.trim() && (
+            <div className="search-results">
+              {searchResults.length > 0 ? (
+                <ul>
                   {searchResults.map((user) => (
                     <li key={user.id}>
                       <button type="button" onClick={() => openThread(user)}>
-                        @{user.username}
+                        <Avatar username={user.username} size="sm" />
+                        <span className="username">@{user.username}</span>
                       </button>
                     </li>
                   ))}
                 </ul>
+              ) : (
+                <p className="hint">No one found by that username.</p>
               )}
             </div>
           )}
 
+          <div className="sidebar-list-header">
+            <h2>Messages</h2>
+            {conversations.length > 0 && <span className="count">{conversations.length}</span>}
+          </div>
+
           <ul className="conversation-list">
-            {conversations.length === 0 && <li className="hint">No conversations yet.</li>}
-            {conversations.map((c) => (
-              <li key={c.otherUserId}>
-                <button
-                  type="button"
-                  className={recipient?.id === c.otherUserId ? 'active' : ''}
-                  onClick={() => openThread({ id: c.otherUserId, username: c.otherUsername })}
-                >
-                  <strong>@{c.otherUsername}</strong>
-                  <span className="preview">
-                    {c.lastMessageFromMe ? 'You: ' : ''}
-                    {c.lastMessage}
-                  </span>
-                </button>
+            {conversations.length === 0 ? (
+              <li className="empty-state">
+                <p className="eyebrow">No conversations yet</p>
+                <p className="hint">Search for someone by username. Every good conversation starts with hello.</p>
               </li>
-            ))}
+            ) : (
+              conversations.map((c) => (
+                <li key={c.otherUserId}>
+                  <button
+                    type="button"
+                    className={recipient?.id === c.otherUserId ? 'active' : ''}
+                    onClick={() => openThread({ id: c.otherUserId, username: c.otherUsername })}
+                  >
+                    <Avatar username={c.otherUsername} />
+                    <span className="conversation-text">
+                      <span className="username">@{c.otherUsername}</span>
+                      <span className="preview">
+                        {c.lastMessageFromMe ? 'You: ' : ''}
+                        {c.lastMessage}
+                      </span>
+                    </span>
+                    <span className="timestamp">{formatTime(c.lastMessageAt)}</span>
+                  </button>
+                </li>
+              ))
+            )}
           </ul>
+
+          <div className="sidebar-footer">
+            <Avatar username={session.username ?? session.userId} />
+            <span className="conversation-text">
+              <span className="username">@{session.username ?? session.userId}</span>
+              <span className="preview">Your account</span>
+            </span>
+            <button type="button" onClick={onLogout}>
+              Sign out
+            </button>
+          </div>
         </aside>
 
-        <section className="thread">
+        <section className={`thread ${recipient ? '' : 'hidden-on-mobile'}`}>
           {recipient ? (
             <>
               <div className="thread-header">
-                Chatting with <strong>@{recipient.username}</strong>
+                <button type="button" className="icon-button back-button" onClick={() => setRecipient(null)} aria-label="Back to conversations">
+                  <BackIcon />
+                </button>
+                <Avatar username={recipient.username} size="lg" />
+                <div className="thread-header-text">
+                  <h2>@{recipient.username}</h2>
+                  <p className="hint">Direct message</p>
+                </div>
+                <ConnectionStatus status={status} />
               </div>
 
               <div className="messages">
-                {threadMessages.length === 0 && <p className="hint">No messages yet.</p>}
-                {threadMessages.map((m, i) => (
-                  <div key={i} className={`message ${m.kind}`}>
-                    <span className="content">{m.content}</span>
+                {threadMessages.length === 0 ? (
+                  <div className="thread-empty-state">
+                    <Avatar username={recipient.username} size="lg" />
+                    <p className="eyebrow">A fresh conversation</p>
+                    <h3>Say hello to @{recipient.username}.</h3>
+                    <p className="hint">No history, no expectations. Just a small blank page for the two of you.</p>
                   </div>
-                ))}
+                ) : (
+                  threadMessages.map((m, i) => (
+                    <div key={i} className={`message-row ${m.kind}`}>
+                      <div className="message-group">
+                        <div className={`message ${m.kind}`}>{m.content}</div>
+                        <div className="message-meta">{formatTime(m.sentAt)}</div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
 
               <form className="composer" onSubmit={send}>
-                <input placeholder="Message" value={draft} onChange={(e) => setDraft(e.target.value)} />
-                <button type="submit">Send</button>
+                <textarea
+                  rows={1}
+                  placeholder={`Message @${recipient.username}`}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={handleComposerKeyDown}
+                />
+                <button type="submit" className="icon-button primary" disabled={!draft.trim()} aria-label="Send message">
+                  <SendIcon />
+                </button>
               </form>
             </>
           ) : (
-            <div className="thread-empty">
-              <p className="hint">Pick a conversation, or start a new one, to begin messaging.</p>
+            <div className="thread-placeholder">
+              <span className="placeholder-ring placeholder-ring-outer" aria-hidden="true" />
+              <span className="placeholder-ring placeholder-ring-inner" aria-hidden="true" />
+              <div className="placeholder-content">
+                <p className="eyebrow">A quieter kind of messenger</p>
+                <h2>
+                  Who would you like
+                  <br />
+                  to talk to?
+                </h2>
+                <p className="hint">Find someone by username and start a direct conversation. Nothing else to distract you.</p>
+                <button type="button" onClick={revealSearch}>
+                  <SearchIcon /> Find someone
+                </button>
+              </div>
             </div>
           )}
         </section>
