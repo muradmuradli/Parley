@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchConversations, fetchHistory, GATEWAY_WS_URL, searchUsers } from './api'
+import { fetchConversations, fetchHistory, fetchPresence, GATEWAY_WS_URL, searchUsers } from './api'
 
 const AVATAR_TONES = [
   { background: 'var(--pl-accent)', color: 'var(--pl-accent-foreground)' },
@@ -14,10 +14,16 @@ function toneForUsername(username) {
   return AVATAR_TONES[hash % AVATAR_TONES.length]
 }
 
-function Avatar({ username, size = 'md' }) {
+// online is undefined when presence for this user hasn't loaded yet - the dot
+// is left off entirely rather than guessing, same reasoning as not fabricating
+// read receipts the backend doesn't actually track.
+function Avatar({ username, size = 'md', online }) {
   return (
     <span className={`avatar avatar-${size}`} style={toneForUsername(username)} aria-hidden="true">
       {username.charAt(0).toUpperCase()}
+      {online !== undefined && (
+        <span className={`avatar-status ${online ? 'avatar-status-online' : 'avatar-status-offline'}`} />
+      )}
     </span>
   )
 }
@@ -100,6 +106,7 @@ export default function Chat({ session, onLogout }) {
   const [messages, setMessages] = useState([])
   const [errors, setErrors] = useState([])
   const [status, setStatus] = useState('connecting')
+  const [presence, setPresence] = useState({}) // userId -> online boolean
   const socketRef = useRef(null)
   const searchInputRef = useRef(null)
 
@@ -108,6 +115,20 @@ export default function Chat({ session, onLogout }) {
       .then(setConversations)
       .catch((err) => setErrors((prev) => [...prev, err.message]))
   }, [session.accessToken])
+
+  // Seeds presence for everyone in the sidebar once the list is known - and
+  // again whenever it changes, since a brand new conversation partner's status
+  // isn't something a REST snapshot from before they existed could have had.
+  // Merged into, not replacing, state: a live "presence" frame over the socket
+  // (below) may well have arrived first and shouldn't be reverted by this.
+  useEffect(() => {
+    const ids = conversations.map((c) => c.otherUserId)
+    if (recipient && !ids.includes(recipient.id)) ids.push(recipient.id)
+    if (ids.length === 0) return
+    fetchPresence(session.accessToken, ids)
+      .then((result) => setPresence((prev) => ({ ...prev, ...result })))
+      .catch(() => {})
+  }, [conversations, recipient, session.accessToken])
 
   // Debounced username search, for starting a conversation with someone not
   // already in the sidebar - message-service proxies this to Keycloak's admin
@@ -173,6 +194,10 @@ export default function Chat({ session, onLogout }) {
       // user - what this user sends is added to the list locally in send().
       socket.onmessage = (event) => {
         const payload = JSON.parse(event.data)
+        if (payload.type === 'presence') {
+          setPresence((prev) => ({ ...prev, [payload.userId]: payload.online }))
+          return
+        }
         if (payload.error) {
           setErrors((prev) => [...prev, payload.error])
           return
@@ -358,7 +383,7 @@ export default function Chat({ session, onLogout }) {
                     className={recipient?.id === c.otherUserId ? 'active' : ''}
                     onClick={() => openThread({ id: c.otherUserId, username: c.otherUsername })}
                   >
-                    <Avatar username={c.otherUsername} />
+                    <Avatar username={c.otherUsername} online={presence[c.otherUserId]} />
                     <span className="conversation-text">
                       <span className="username">@{c.otherUsername}</span>
                       <span className="preview">
@@ -392,7 +417,7 @@ export default function Chat({ session, onLogout }) {
                 <button type="button" className="icon-button back-button" onClick={() => setRecipient(null)} aria-label="Back to conversations">
                   <BackIcon />
                 </button>
-                <Avatar username={recipient.username} size="lg" />
+                <Avatar username={recipient.username} size="lg" online={presence[recipient.id]} />
                 <div className="thread-header-text">
                   <h2>@{recipient.username}</h2>
                   <p className="hint">Direct message</p>
@@ -403,7 +428,7 @@ export default function Chat({ session, onLogout }) {
               <div className="messages">
                 {threadMessages.length === 0 ? (
                   <div className="thread-empty-state">
-                    <Avatar username={recipient.username} size="lg" />
+                    <Avatar username={recipient.username} size="lg" online={presence[recipient.id]} />
                     <p className="eyebrow">A fresh conversation</p>
                     <h3>Say hello to @{recipient.username}.</h3>
                     <p className="hint">No history, no expectations. Just a small blank page for the two of you.</p>

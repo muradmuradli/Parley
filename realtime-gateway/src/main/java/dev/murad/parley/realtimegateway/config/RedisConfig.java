@@ -3,6 +3,8 @@ package dev.murad.parley.realtimegateway.config;
 import dev.murad.parley.realtimegateway.presence.DeliveryChannels;
 import dev.murad.parley.realtimegateway.presence.GatewayInstanceId;
 import dev.murad.parley.realtimegateway.presence.LocalDeliveryListener;
+import dev.murad.parley.realtimegateway.presence.PresenceChannels;
+import dev.murad.parley.realtimegateway.presence.PresenceEventListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -14,12 +16,16 @@ public class RedisConfig {
 
 	@Bean
 	public RedisMessageListenerContainer redisMessageListenerContainer(RedisConnectionFactory connectionFactory,
-			LocalDeliveryListener localDeliveryListener, GatewayInstanceId instanceId) {
+			LocalDeliveryListener localDeliveryListener, PresenceEventListener presenceEventListener,
+			GatewayInstanceId instanceId) {
 		RedisMessageListenerContainer container = new RedisMessageListenerContainer();
 		container.setConnectionFactory(connectionFactory);
-		// Each instance only ever subscribes to its own channel - a delivery
-		// routed here has already been matched to this instance by DeliveryRouter.
+		// Each instance only ever subscribes to its own delivery channel - a
+		// delivery routed here has already been matched to this instance by
+		// DeliveryRouter. Presence events are different: every instance needs
+		// every one of them, so that channel is shared rather than per-instance.
 		container.addMessageListener(localDeliveryListener, new ChannelTopic(DeliveryChannels.forInstance(instanceId.value())));
+		container.addMessageListener(presenceEventListener, new ChannelTopic(PresenceChannels.EVENTS));
 		return container;
 	}
 }

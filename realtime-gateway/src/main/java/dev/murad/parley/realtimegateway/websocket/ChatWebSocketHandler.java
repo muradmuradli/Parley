@@ -3,6 +3,7 @@ package dev.murad.parley.realtimegateway.websocket;
 import dev.murad.parley.realtimegateway.kafka.MessagePublisher;
 import dev.murad.parley.realtimegateway.kafka.OutboundMessageEvent;
 import dev.murad.parley.realtimegateway.presence.GatewayInstanceId;
+import dev.murad.parley.realtimegateway.presence.PresenceBroadcaster;
 import dev.murad.parley.realtimegateway.presence.PresenceRegistry;
 import dev.murad.parley.realtimegateway.security.JwtHandshakeInterceptor;
 import org.slf4j.Logger;
@@ -38,14 +39,17 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     private final SessionRegistry sessionRegistry;
     private final PresenceRegistry presenceRegistry;
+    private final PresenceBroadcaster presenceBroadcaster;
     private final GatewayInstanceId instanceId;
     private final MessagePublisher messagePublisher;
     private final ObjectMapper objectMapper;
 
     public ChatWebSocketHandler(SessionRegistry sessionRegistry, PresenceRegistry presenceRegistry,
-            GatewayInstanceId instanceId, MessagePublisher messagePublisher, ObjectMapper objectMapper) {
+            PresenceBroadcaster presenceBroadcaster, GatewayInstanceId instanceId, MessagePublisher messagePublisher,
+            ObjectMapper objectMapper) {
         this.sessionRegistry = sessionRegistry;
         this.presenceRegistry = presenceRegistry;
+        this.presenceBroadcaster = presenceBroadcaster;
         this.instanceId = instanceId;
         this.messagePublisher = messagePublisher;
         this.objectMapper = objectMapper;
@@ -57,6 +61,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         sessionRegistry.register(userId,
                 new ConcurrentWebSocketSessionDecorator(session, SEND_TIME_LIMIT_MS, SEND_BUFFER_SIZE_LIMIT_BYTES));
         presenceRegistry.register(userId, instanceId.value());
+        presenceBroadcaster.publish(userId, true);
         log.info("WebSocket connected: userId={}, sessionId={}", userId, session.getId());
     }
 
@@ -81,7 +86,12 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String userId = userId(session);
         sessionRegistry.remove(userId, session.getId());
-        presenceRegistry.remove(userId, instanceId.value());
+        // Only announce "offline" if this was genuinely the last instance holding
+        // them - otherwise a reconnect to another instance that already raced
+        // ahead of this close would get spuriously overwritten back to offline.
+        if (presenceRegistry.remove(userId, instanceId.value())) {
+            presenceBroadcaster.publish(userId, false);
+        }
         log.info("WebSocket closed: userId={}, sessionId={}, status={}", userId, session.getId(), status);
     }
 

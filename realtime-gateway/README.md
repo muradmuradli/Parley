@@ -98,6 +98,29 @@ dead instance until the user reconnects and overwrites them. Until then, deliver
 to that user go nowhere — no worse than before this existed, and message history
 covers it once they're back.
 
+## Presence
+
+Every connect/disconnect also gets broadcast to every client, anywhere, as a
+`{"type": "presence", "userId": "...", "online": true|false}` WebSocket frame — the
+`"type"` field is what lets a client tell this apart from a plain chat message, which
+has no such field. This reuses the same `PresenceRegistry` as above, but fans out
+over a single shared Redis channel (`presence.events`) that every instance
+subscribes to, rather than one scoped to whichever instance holds a particular
+recipient's socket — a presence change is relevant to everyone, not routed to one
+person.
+
+A client that doesn't have a live connection open yet (or wants to know about
+someone it hasn't exchanged a live event for) can also ask directly:
+
+```bash
+curl "http://localhost:8081/api/presence?userIds=<id1>,<id2>" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+returns `{"<id1>": true, "<id2>": false, ...}`. This is meant as a one-time snapshot
+to seed state with (e.g. when a client first loads its conversation list) — after
+that, the WebSocket frames above are what keep it current, not polling this.
+
 ## Package layout
 
 - `config` — Spring Security, WebSocket, and Redis pub/sub wiring.
@@ -106,5 +129,7 @@ covers it once they're back.
   user id → session registry (local to this instance).
 - `kafka` — the outbound message event and publisher that sends it to Kafka, plus
   the delivery event and the router that looks up where to send it next.
-- `presence` — the Redis-backed userId → instance mapping, the per-instance pub/sub
-  channel convention, and the listener that does the actual local push.
+- `presence` — the Redis-backed userId → instance mapping, the channel-naming
+  conventions for both per-instance delivery routing and the shared presence
+  broadcast, and the listeners that do the actual local pushes for each.
+- `web` — the REST presence snapshot endpoint.

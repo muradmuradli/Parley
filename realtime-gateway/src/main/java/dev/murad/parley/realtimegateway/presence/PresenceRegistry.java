@@ -36,8 +36,12 @@ public class PresenceRegistry {
 		redisTemplate.opsForValue().set(KEY_PREFIX + userId, instanceId);
 	}
 
-	public void remove(String userId, String instanceId) {
-		redisTemplate.execute(DELETE_IF_MATCH, List.of(KEY_PREFIX + userId), instanceId);
+	// Returns whether this call actually deleted the key, so a caller that only
+	// wants to react to a genuine removal (e.g. broadcasting "now offline") can
+	// tell that apart from a no-op caused by the race described above.
+	public boolean remove(String userId, String instanceId) {
+		Long deleted = redisTemplate.execute(DELETE_IF_MATCH, List.of(KEY_PREFIX + userId), instanceId);
+		return deleted != null && deleted == 1L;
 	}
 
 	public Optional<String> find(String userId) {

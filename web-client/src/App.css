@@ -151,12 +151,35 @@ button:disabled {
 }
 
 .avatar {
+  position: relative;
   display: grid;
   place-items: center;
   flex-shrink: 0;
   border-radius: 50%;
   font-family: var(--pl-font-display);
   font-weight: 600;
+}
+
+/* A small ring-bordered dot over an avatar's corner showing whether that
+   person is connected right now - border color matches the card background
+   every avatar sits on, so the dot reads as cut out of it rather than pasted
+   on top. */
+.avatar-status {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--pl-card);
+}
+
+.avatar-status-online {
+  background: var(--pl-online);
+}
+
+.avatar-status-offline {
+  background: var(--pl-muted-foreground);
 }
 
 .avatar-sm {

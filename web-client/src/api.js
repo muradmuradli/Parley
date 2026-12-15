@@ -2,6 +2,7 @@ const KEYCLOAK_URL = import.meta.env.VITE_KEYCLOAK_URL ?? 'http://localhost:8080
 const REALM = import.meta.env.VITE_KEYCLOAK_REALM ?? 'parley'
 const CLIENT_ID = import.meta.env.VITE_KEYCLOAK_CLIENT_ID ?? 'gateway-test-client'
 export const GATEWAY_WS_URL = import.meta.env.VITE_GATEWAY_WS_URL ?? 'ws://localhost:8081/ws'
+const GATEWAY_HTTP_URL = import.meta.env.VITE_GATEWAY_HTTP_URL ?? 'http://localhost:8081'
 const MESSAGE_SERVICE_URL = import.meta.env.VITE_MESSAGE_SERVICE_URL ?? 'http://localhost:8082'
 
 // Single-page app, no router - always comes back to the same URL it left from.
@@ -144,6 +145,22 @@ export async function searchUsers(accessToken, query) {
   })
   if (!response.ok) {
     throw new Error(`Failed to search users: ${response.status}`)
+  }
+  return response.json()
+}
+
+// A one-shot snapshot of who's online right now, among the given ids - after
+// this, presence changes arrive live over the gateway's WebSocket instead, so
+// the caller isn't expected to poll this.
+export async function fetchPresence(accessToken, userIds) {
+  if (userIds.length === 0) return {}
+  const url = new URL(`${GATEWAY_HTTP_URL}/api/presence`)
+  url.searchParams.set('userIds', userIds.join(','))
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) {
+    throw new Error(`Failed to load presence: ${response.status}`)
   }
   return response.json()
 }

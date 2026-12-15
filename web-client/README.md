@@ -88,6 +88,17 @@ trusted with admin-level Keycloak access. The caller still needs a valid session
 token to use the endpoint at all; they just don't need Keycloak admin rights to
 search by username.
 
+## Presence
+
+Every avatar next to someone you've actually got a conversation with — in the
+sidebar and in an open thread — carries a small dot showing whether they're
+connected right now. It's seeded with a one-time `GET /api/presence` snapshot
+from `realtime-gateway` when the conversation list loads (or a new recipient is
+opened), then kept live by `"presence"` frames pushed down the same WebSocket
+already open for chat messages — no polling. The dot is left off entirely
+(rather than guessed) for anyone presence hasn't loaded for yet, same reasoning
+as not fabricating read receipts the backend doesn't track.
+
 ## Design
 
 The chat screen (sidebar of conversations + thread view) uses the same visual

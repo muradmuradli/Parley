@@ -3,6 +3,7 @@ package dev.murad.parley.realtimegateway.websocket;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketSession;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,5 +32,11 @@ public class SessionRegistry {
 
     public WebSocketSession get(String userId) {
         return sessionsByUserId.get(userId);
+    }
+
+    // For presence broadcast fan-out (PresenceEventListener), which has no single
+    // recipient and needs to reach everyone connected to this instance.
+    public Collection<WebSocketSession> all() {
+        return sessionsByUserId.values();
     }
 }
