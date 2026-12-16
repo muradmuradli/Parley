@@ -68,7 +68,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         sessionRegistry.register(userId,
                 new ConcurrentWebSocketSessionDecorator(session, SEND_TIME_LIMIT_MS, SEND_BUFFER_SIZE_LIMIT_BYTES));
         presenceRegistry.register(userId, instanceId.value());
-        presenceBroadcaster.publish(userId, true);
+        presenceBroadcaster.publishOnline(userId);
         log.info("WebSocket connected: userId={}, sessionId={}", userId, session.getId());
     }
 
@@ -107,7 +107,9 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         // them - otherwise a reconnect to another instance that already raced
         // ahead of this close would get spuriously overwritten back to offline.
         if (presenceRegistry.remove(userId, instanceId.value())) {
-            presenceBroadcaster.publish(userId, false);
+            Instant lastSeenAt = Instant.now();
+            presenceRegistry.recordLastSeen(userId, lastSeenAt);
+            presenceBroadcaster.publishOffline(userId, lastSeenAt);
         }
         log.info("WebSocket closed: userId={}, sessionId={}, status={}", userId, session.getId(), status);
     }

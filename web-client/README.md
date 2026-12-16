@@ -98,6 +98,12 @@ opened), then kept live by `"presence"` frames pushed down the same WebSocket
 already open for chat messages — no polling. The dot is left off entirely
 (rather than guessed) for anyone presence hasn't loaded for yet.
 
+An open thread's header goes further for whoever it's with: "Direct message"
+while they're online, "Last seen 5m ago" (computed from the same presence data's
+`lastSeenAt`) once they're not. If presence for them hasn't loaded, or they've
+never been seen going offline since this started tracking it, it falls back to
+"Direct message" rather than showing a made-up time.
+
 ## Typing indicators
 
 Typing in the composer sends a `"typing"` WebSocket frame to whoever the thread

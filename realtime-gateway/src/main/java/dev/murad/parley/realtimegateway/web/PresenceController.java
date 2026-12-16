@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -26,11 +27,13 @@ public class PresenceController {
 	}
 
 	@GetMapping("/api/presence")
-	public Map<String, Boolean> presence(@RequestParam("userIds") String userIds) {
-		Map<String, Boolean> result = new LinkedHashMap<>();
+	public Map<String, PresenceSnapshot> presence(@RequestParam("userIds") String userIds) {
+		Map<String, PresenceSnapshot> result = new LinkedHashMap<>();
 		for (String userId : userIds.split(",")) {
 			if (userId.isBlank()) continue;
-			result.put(userId, presenceRegistry.find(userId).isPresent());
+			boolean online = presenceRegistry.find(userId).isPresent();
+			Instant lastSeenAt = online ? null : presenceRegistry.findLastSeen(userId).orElse(null);
+			result.put(userId, new PresenceSnapshot(online, lastSeenAt));
 		}
 		return result;
 	}

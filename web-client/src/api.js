@@ -149,9 +149,10 @@ export async function searchUsers(accessToken, query) {
   return response.json()
 }
 
-// A one-shot snapshot of who's online right now, among the given ids - after
-// this, presence changes arrive live over the gateway's WebSocket instead, so
-// the caller isn't expected to poll this.
+// A one-shot snapshot of who's online right now, among the given ids, plus a
+// last-seen time for anyone who isn't - after this, presence changes arrive
+// live over the gateway's WebSocket instead, so the caller isn't expected to
+// poll this. Returns {[userId]: {online, lastSeenAt}}.
 export async function fetchPresence(accessToken, userIds) {
   if (userIds.length === 0) return {}
   const url = new URL(`${GATEWAY_HTTP_URL}/api/presence`)

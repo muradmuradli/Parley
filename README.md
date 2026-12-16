@@ -21,8 +21,9 @@ it does.
   messaged, newest first.
 - **Real-time delivery** — messages arrive over a WebSocket the instant they're
   sent, to whichever server instance the recipient happens to be connected to.
-- **Presence** — a small dot on an avatar shows whether that person is online
-  right now, kept live over the same WebSocket, no polling.
+- **Presence, with a memory** — a small dot on an avatar shows whether that
+  person is online right now, kept live over the same WebSocket, no polling;
+  when they're not, a thread's header says how long ago they were.
 - **Typing indicators** — see "typing" appear in a thread's header the moment
   the other person starts, and disappear within seconds of them stopping, even
   if their tab closes uncleanly without saying so.
@@ -141,6 +142,12 @@ presence. A connect or disconnect is broadcast once, over a channel every instan
 subscribes to, and each instance relays it to its own locally-connected clients —
 live, with a REST snapshot (`GET /api/presence`) only for seeding a client's state
 before it's seen any live events yet.
+
+Going offline writes one more thing alongside deleting that record: a plain
+timestamp, `presence:last-seen:<userId>`, with no expiry — there's no reason to
+forget it just because it's old. Going back online doesn't touch it; it's only
+ever read when a lookup already knows someone isn't connected, so a stale value
+never gets a chance to contradict a fresher "online."
 
 ## Typing indicators
 

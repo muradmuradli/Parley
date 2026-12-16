@@ -101,13 +101,22 @@ covers it once they're back.
 ## Presence
 
 Every connect/disconnect also gets broadcast to every client, anywhere, as a
-`{"type": "presence", "userId": "...", "online": true|false}` WebSocket frame — the
-`"type"` field is what lets a client tell this apart from a plain chat message, which
-has no such field. This reuses the same `PresenceRegistry` as above, but fans out
-over a single shared Redis channel (`presence.events`) that every instance
-subscribes to, rather than one scoped to whichever instance holds a particular
-recipient's socket — a presence change is relevant to everyone, not routed to one
-person.
+`{"type": "presence", "userId": "...", "online": true|false, "lastSeenAt": "..."}`
+WebSocket frame — the `"type"` field is what lets a client tell this apart from a
+plain chat message, which has no such field. `lastSeenAt` is only ever non-null
+alongside `online: false`; there's nothing to report the moment someone connects.
+This reuses the same `PresenceRegistry` as above, but fans out over a single
+shared Redis channel (`presence.events`) that every instance subscribes to,
+rather than one scoped to whichever instance holds a particular recipient's
+socket — a presence change is relevant to everyone, not routed to one person.
+
+Going offline writes a `presence:last-seen:<userId>` key alongside deleting the
+live registry one — a plain ISO timestamp, no expiry, read back the next time
+anyone asks about that user while they're disconnected. It's written once, right
+when the registry entry is genuinely removed (same "only if this was truly the
+last instance" guard as the broadcast itself), and never touched again until the
+next time they go offline, so an old value is never at risk of overwriting a
+newer "online."
 
 A client that doesn't have a live connection open yet (or wants to know about
 someone it hasn't exchanged a live event for) can also ask directly:
@@ -117,9 +126,10 @@ curl "http://localhost:8081/api/presence?userIds=<id1>,<id2>" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-returns `{"<id1>": true, "<id2>": false, ...}`. This is meant as a one-time snapshot
-to seed state with (e.g. when a client first loads its conversation list) — after
-that, the WebSocket frames above are what keep it current, not polling this.
+returns `{"<id1>": {"online": true, "lastSeenAt": null}, "<id2>": {"online": false,
+"lastSeenAt": "..."}}`. This is meant as a one-time snapshot to seed state with
+(e.g. when a client first loads its conversation list) — after that, the
+WebSocket frames above are what keep it current, not polling this.
 
 ## Typing indicators
 

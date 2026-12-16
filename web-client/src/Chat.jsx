@@ -43,6 +43,22 @@ function formatTime(iso) {
   }
 }
 
+// A point-in-time estimate, not a ticking clock - it's computed once when the
+// thread header renders and won't update itself if you leave the tab open and
+// idle, the same way formatTime's absolute times don't either.
+function formatLastSeen(iso) {
+  const then = new Date(iso).getTime()
+  if (Number.isNaN(then)) return null
+  const minutes = Math.floor((Date.now() - then) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days}d ago`
+  return new Date(iso).toLocaleDateString()
+}
+
 const STATUS_LABELS = {
   connecting: 'Connecting…',
   connected: 'Connected',
@@ -265,7 +281,10 @@ export default function Chat({ session, onLogout }) {
       socket.onmessage = (event) => {
         const payload = JSON.parse(event.data)
         if (payload.type === 'presence') {
-          setPresence((prev) => ({ ...prev, [payload.userId]: payload.online }))
+          setPresence((prev) => ({
+            ...prev,
+            [payload.userId]: { online: payload.online, lastSeenAt: payload.lastSeenAt ?? null },
+          }))
           return
         }
         if (payload.type === 'typing') {
@@ -538,7 +557,7 @@ export default function Chat({ session, onLogout }) {
                     className={recipient?.id === c.otherUserId ? 'active' : ''}
                     onClick={() => openThread({ id: c.otherUserId, username: c.otherUsername })}
                   >
-                    <Avatar username={c.otherUsername} online={presence[c.otherUserId]} />
+                    <Avatar username={c.otherUsername} online={presence[c.otherUserId]?.online} />
                     <span className="conversation-text">
                       <span className="username">@{c.otherUsername}</span>
                       <span className={`preview ${c.unreadCount > 0 ? 'unread' : ''}`}>
@@ -575,7 +594,7 @@ export default function Chat({ session, onLogout }) {
                 <button type="button" className="icon-button back-button" onClick={() => setRecipient(null)} aria-label="Back to conversations">
                   <BackIcon />
                 </button>
-                <Avatar username={recipient.username} size="lg" online={presence[recipient.id]} />
+                <Avatar username={recipient.username} size="lg" online={presence[recipient.id]?.online} />
                 <div className="thread-header-text">
                   <h2>@{recipient.username}</h2>
                   {recipientTyping ? (
@@ -587,6 +606,8 @@ export default function Chat({ session, onLogout }) {
                       </span>
                       typing
                     </p>
+                  ) : !presence[recipient.id]?.online && presence[recipient.id]?.lastSeenAt ? (
+                    <p className="hint">Last seen {formatLastSeen(presence[recipient.id].lastSeenAt)}</p>
                   ) : (
                     <p className="hint">Direct message</p>
                   )}
@@ -597,7 +618,7 @@ export default function Chat({ session, onLogout }) {
               <div className="messages">
                 {threadMessages.length === 0 ? (
                   <div className="thread-empty-state">
-                    <Avatar username={recipient.username} size="lg" online={presence[recipient.id]} />
+                    <Avatar username={recipient.username} size="lg" online={presence[recipient.id]?.online} />
                     <p className="eyebrow">A fresh conversation</p>
                     <h3>Say hello to @{recipient.username}.</h3>
                     <p className="hint">No history, no expectations. Just a small blank page for the two of you.</p>

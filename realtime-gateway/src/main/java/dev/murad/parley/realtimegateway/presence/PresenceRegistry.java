@@ -4,6 +4,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,6 +18,7 @@ import java.util.Optional;
 public class PresenceRegistry {
 
 	private static final String KEY_PREFIX = "presence:";
+	private static final String LAST_SEEN_PREFIX = "presence:last-seen:";
 
 	// Only deletes the key if it still names this instance: a close() callback
 	// racing a reconnect that already moved the user to another instance must
@@ -46,5 +48,17 @@ public class PresenceRegistry {
 
 	public Optional<String> find(String userId) {
 		return Optional.ofNullable(redisTemplate.opsForValue().get(KEY_PREFIX + userId));
+	}
+
+	// Recorded whenever remove() above genuinely takes someone offline (not on
+	// every disconnect - a reconnect-elsewhere shouldn't overwrite a newer
+	// "online" with a stale "last seen"). No expiry: a user who's never
+	// reconnected should still show when they were last seen, however long ago.
+	public void recordLastSeen(String userId, Instant at) {
+		redisTemplate.opsForValue().set(LAST_SEEN_PREFIX + userId, at.toString());
+	}
+
+	public Optional<Instant> findLastSeen(String userId) {
+		return Optional.ofNullable(redisTemplate.opsForValue().get(LAST_SEEN_PREFIX + userId)).map(Instant::parse);
 	}
 }
