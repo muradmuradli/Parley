@@ -21,8 +21,14 @@ function storeSession(session) {
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
 }
 
+// Chat.jsx persists which thread is open under this same key, scoped the same
+// way - it belongs to the ending session's user, so it goes with it here
+// rather than outliving a logout and reopening under whoever signs in next.
+const OPEN_THREAD_KEY = 'parley_open_thread'
+
 function clearStoredSession() {
   sessionStorage.removeItem(SESSION_KEY)
+  sessionStorage.removeItem(OPEN_THREAD_KEY)
 }
 
 function App() {

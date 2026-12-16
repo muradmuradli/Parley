@@ -77,6 +77,18 @@ and direct access grants (Resource Owner Password Credentials) enabled; the latt
 is kept only for the `curl`-based manual testing in `realtime-gateway`'s README,
 not used by this app.
 
+## Persisting the open thread
+
+Whichever conversation is open gets written to `sessionStorage` on every change,
+the same scope as the session itself, so a reload lands back in it instead of the
+empty "who would you like to talk to" state. The socket's `onopen` handler sends
+a read receipt for it the moment the connection is actually up, covering both a
+freshly restored thread (too early for `openThread`'s own signal to have done
+anything, since nothing was connected yet) and an ordinary reconnect after a
+drop. Signing out, or a forced sign-out from a failed token refresh, clears it
+alongside the session, so it never reopens under a different account signed into
+the same tab.
+
 ## Finding people
 
 Typing in the search box calls `message-service`'s `GET /api/users/search`,

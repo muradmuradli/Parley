@@ -9,6 +9,20 @@ import { fetchConversations, fetchHistory, fetchPresence, GATEWAY_WS_URL, search
 const TYPING_STOP_DELAY_MS = 3000
 const TYPING_HEARTBEAT_MS = 2000
 
+// sessionStorage, same as App.jsx's own session key - scoped per tab, and
+// cleared there on logout/forced sign-out, so a thread left open by one
+// account never reopens itself under a different one signed into the same tab.
+const OPEN_THREAD_KEY = 'parley_open_thread'
+
+function loadStoredRecipient() {
+  try {
+    const raw = sessionStorage.getItem(OPEN_THREAD_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
 const AVATAR_TONES = [
   { background: 'var(--pl-accent)', color: 'var(--pl-accent-foreground)' },
   { background: 'var(--pl-secondary)', color: 'var(--pl-secondary-foreground)' },
@@ -121,7 +135,7 @@ function BackIcon(props) {
 
 export default function Chat({ session, onLogout }) {
   const [conversations, setConversations] = useState([])
-  const [recipient, setRecipient] = useState(null) // { id, username } | null - the open thread
+  const [recipient, setRecipient] = useState(loadStoredRecipient) // { id, username } | null - the open thread
   const [showSearch, setShowSearch] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState([])
@@ -175,9 +189,16 @@ export default function Chat({ session, onLogout }) {
   // we just navigated away from shouldn't bleed into the new thread, and if
   // we were ourselves mid-typing-burst to the old recipient, they deserve a
   // "stopped" rather than being left thinking we're still typing forever.
+  // Persists the open thread itself, so a reload lands back in the same
+  // conversation instead of the empty "who would you like to talk to" state.
   useEffect(() => {
     recipientRef.current = recipient
     setRecipientTypingAt(null)
+    if (recipient) {
+      sessionStorage.setItem(OPEN_THREAD_KEY, JSON.stringify(recipient))
+    } else {
+      sessionStorage.removeItem(OPEN_THREAD_KEY)
+    }
     return () => {
       clearTimeout(typingStopTimerRef.current)
       if (typingActiveRef.current && recipient && socketRef.current?.readyState === WebSocket.OPEN) {
@@ -259,6 +280,14 @@ export default function Chat({ session, onLogout }) {
       socket.onopen = () => {
         attempt = 0
         setStatus('connected')
+        // Covers both a restored thread (the socket wasn't open yet when the
+        // persisted recipient was first set, so openThread's own read signal
+        // never got sent) and a reconnect after a drop while a thread stayed
+        // open - either way, there's no reason to wait for the user to do
+        // anything before catching the other party up on what's been read.
+        if (recipientRef.current) {
+          sendReadReceipt(recipientRef.current.id)
+        }
       }
 
       // Reconnects with capped exponential backoff on any drop - gateway restart,
