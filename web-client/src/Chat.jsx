@@ -298,9 +298,18 @@ export default function Chat({ session, onLogout }) {
           const existing = prev.find((c) => c.otherUserId === payload.senderId)
           knownSender = Boolean(existing)
           if (!existing) return prev
+          // Already read if this arrived in the thread that's currently open - the
+          // read receipt for it was just sent above - so don't count it as unread.
+          const isOpenThread = recipientRef.current?.id === payload.senderId
           const rest = prev.filter((c) => c.otherUserId !== payload.senderId)
           return [
-            { ...existing, lastMessage: payload.content, lastMessageAt: payload.sentAt, lastMessageFromMe: false },
+            {
+              ...existing,
+              lastMessage: payload.content,
+              lastMessageAt: payload.sentAt,
+              lastMessageFromMe: false,
+              unreadCount: isOpenThread ? 0 : existing.unreadCount + 1,
+            },
             ...rest,
           ]
         })
@@ -337,7 +346,14 @@ export default function Chat({ session, onLogout }) {
     setConversations((prev) => {
       const rest = prev.filter((c) => c.otherUserId !== recipient.id)
       return [
-        { otherUserId: recipient.id, otherUsername: recipient.username, lastMessage: draft, lastMessageAt: sentAt, lastMessageFromMe: true },
+        {
+          otherUserId: recipient.id,
+          otherUsername: recipient.username,
+          lastMessage: draft,
+          lastMessageAt: sentAt,
+          lastMessageFromMe: true,
+          unreadCount: 0,
+        },
         ...rest,
       ]
     })
@@ -390,6 +406,9 @@ export default function Chat({ session, onLogout }) {
     setSearchQuery('')
     setSearchResults([])
     sendReadReceipt(user.id)
+    // Optimistic: the read receipt was just sent above, so there's no reason to
+    // wait for the round trip through message-service before clearing the badge.
+    setConversations((prev) => prev.map((c) => (c.otherUserId === user.id ? { ...c, unreadCount: 0 } : c)))
   }
 
   function revealSearch() {
@@ -522,12 +541,15 @@ export default function Chat({ session, onLogout }) {
                     <Avatar username={c.otherUsername} online={presence[c.otherUserId]} />
                     <span className="conversation-text">
                       <span className="username">@{c.otherUsername}</span>
-                      <span className="preview">
+                      <span className={`preview ${c.unreadCount > 0 ? 'unread' : ''}`}>
                         {c.lastMessageFromMe ? 'You: ' : ''}
                         {c.lastMessage}
                       </span>
                     </span>
-                    <span className="timestamp">{formatTime(c.lastMessageAt)}</span>
+                    <span className="conversation-meta">
+                      <span className="timestamp">{formatTime(c.lastMessageAt)}</span>
+                      {c.unreadCount > 0 && <span className="unread-badge">{c.unreadCount}</span>}
+                    </span>
                   </button>
                 </li>
               ))

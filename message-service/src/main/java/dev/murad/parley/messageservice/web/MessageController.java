@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,9 +48,13 @@ public class MessageController {
 		// Ascending order means the last write per key ends up being that
 		// conversation's most recent message.
 		Map<String, Message> lastMessageByOtherParty = new LinkedHashMap<>();
+		Map<String, Integer> unreadCountByOtherParty = new HashMap<>();
 		for (Message message : messages) {
 			String otherParty = message.getSenderId().equals(userId) ? message.getRecipientId() : message.getSenderId();
 			lastMessageByOtherParty.put(otherParty, message);
+			if (message.getRecipientId().equals(userId) && message.getReadAt() == null) {
+				unreadCountByOtherParty.merge(otherParty, 1, Integer::sum);
+			}
 		}
 
 		return lastMessageByOtherParty.entrySet().stream()
@@ -59,8 +64,9 @@ public class MessageController {
 					String otherUsername = userDirectory.findById(otherUserId)
 							.map(UserSummary::username)
 							.orElse(otherUserId);
+					int unreadCount = unreadCountByOtherParty.getOrDefault(otherUserId, 0);
 					return new ConversationView(otherUserId, otherUsername, last.getContent(), last.getSentAt(),
-							last.getSenderId().equals(userId));
+							last.getSenderId().equals(userId), unreadCount);
 				})
 				.sorted(Comparator.comparing(ConversationView::lastMessageAt).reversed())
 				.toList();

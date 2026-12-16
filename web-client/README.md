@@ -118,8 +118,18 @@ does the same for you, a "Seen" caption appears under the most recent message
 you sent them — WhatsApp-style, on just that one bubble, not on every message
 up to it. History's own per-message `readAt` seeds this on load, so it survives
 a refresh; after that, live `"read"` frames over the same socket keep it current.
-If the other person hasn't read anything yet, or presence for the thread hasn't
-loaded, there's simply no caption — nothing here is guessed.
+If the other person hasn't read your most recent message yet, there's simply no
+caption — nothing here is guessed.
+
+## Unread counts
+
+A badge on a sidebar conversation shows how many of the other person's messages
+you haven't opened yet — a count of that conversation's messages with your id as
+recipient and a `null` `readAt`, computed by `message-service` alongside the rest
+of the conversations list. Opening the thread clears it immediately, optimistic
+about the read receipt that was just sent rather than waiting on the round trip
+to confirm it; a message arriving in a thread that isn't open bumps it live, the
+same way a new last-message preview does.
 
 ## Design
 

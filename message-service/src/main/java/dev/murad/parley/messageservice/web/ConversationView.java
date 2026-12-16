@@ -8,5 +8,5 @@ import java.time.Instant;
  * view instead of one flat timeline.
  */
 public record ConversationView(String otherUserId, String otherUsername, String lastMessage,
-		Instant lastMessageAt, boolean lastMessageFromMe) {
+		Instant lastMessageAt, boolean lastMessageFromMe, int unreadCount) {
 }

@@ -28,6 +28,9 @@ it does.
   if their tab closes uncleanly without saying so.
 - **Read receipts** — a "Seen" caption under your last message in a thread, the
   moment the other person has actually opened it, not before.
+- **Unread counts** — a badge on each sidebar conversation for exactly how many
+  of their messages you haven't opened yet, backed by the same `readAt` data as
+  the receipts above, not a separate guess.
 - **Responsive, down to the transition** — below 768px, the sidebar and the open
   thread become two full-width panes instead of a cramped split view, and moving
   between them slides like a native app's navigation stack, not an instant swap.
@@ -177,6 +180,12 @@ you've already read, or a message arriving in one that's already open, fires the
 same WebSocket frame on the wire every time, but most of those calls have nothing
 new to say. The UI reflects that narrowly, too: a "Seen" caption under the most
 recent message you sent, not a checkmark on every bubble.
+
+The same `readAt` column backs the sidebar's unread badges, counted off the
+conversations endpoint rather than a separate query: how many of a given
+conversation's messages are addressed to you with `readAt` still `null`. No new
+plumbing was needed for it — just a count alongside the delivery data the
+conversations endpoint already assembled.
 
 ## Tech stack
 

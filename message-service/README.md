@@ -76,13 +76,15 @@ parameter, so there's no way to request another user's history. See
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8082/api/messages/conversations
 ```
 
-Returns `[{otherUserId, otherUsername, lastMessage, lastMessageAt, lastMessageFromMe}]`,
+Returns
+`[{otherUserId, otherUsername, lastMessage, lastMessageAt, lastMessageFromMe, unreadCount}]`,
 one row per person the caller has exchanged messages with, newest conversation
 first — the "who have I talked to" list a client renders as a sidebar, next to the
 flat `history` endpoint's single timeline. Derived from `history` itself (grouped
-by the other party, keeping each group's most recent message) rather than stored
-separately; `otherUsername` is resolved the same way the search endpoint resolves
-its results, one Keycloak admin lookup per distinct other party in the caller's
+by the other party, keeping each group's most recent message and counting that
+party's messages with a `null` `readAt`) rather than stored separately;
+`otherUsername` is resolved the same way the search endpoint resolves its
+results, one Keycloak admin lookup per distinct other party in the caller's
 history.
 
 ## User search API
