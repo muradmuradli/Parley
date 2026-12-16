@@ -2,6 +2,8 @@ package dev.murad.parley.realtimegateway.websocket;
 
 import dev.murad.parley.realtimegateway.kafka.MessagePublisher;
 import dev.murad.parley.realtimegateway.kafka.OutboundMessageEvent;
+import dev.murad.parley.realtimegateway.kafka.OutboundReadEvent;
+import dev.murad.parley.realtimegateway.kafka.ReadReceiptPublisher;
 import dev.murad.parley.realtimegateway.presence.GatewayInstanceId;
 import dev.murad.parley.realtimegateway.presence.PresenceBroadcaster;
 import dev.murad.parley.realtimegateway.presence.PresenceRegistry;
@@ -42,17 +44,19 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final PresenceRegistry presenceRegistry;
     private final PresenceBroadcaster presenceBroadcaster;
     private final TypingRelay typingRelay;
+    private final ReadReceiptPublisher readReceiptPublisher;
     private final GatewayInstanceId instanceId;
     private final MessagePublisher messagePublisher;
     private final ObjectMapper objectMapper;
 
     public ChatWebSocketHandler(SessionRegistry sessionRegistry, PresenceRegistry presenceRegistry,
-            PresenceBroadcaster presenceBroadcaster, TypingRelay typingRelay, GatewayInstanceId instanceId,
-            MessagePublisher messagePublisher, ObjectMapper objectMapper) {
+            PresenceBroadcaster presenceBroadcaster, TypingRelay typingRelay, ReadReceiptPublisher readReceiptPublisher,
+            GatewayInstanceId instanceId, MessagePublisher messagePublisher, ObjectMapper objectMapper) {
         this.sessionRegistry = sessionRegistry;
         this.presenceRegistry = presenceRegistry;
         this.presenceBroadcaster = presenceBroadcaster;
         this.typingRelay = typingRelay;
+        this.readReceiptPublisher = readReceiptPublisher;
         this.instanceId = instanceId;
         this.messagePublisher = messagePublisher;
         this.objectMapper = objectMapper;
@@ -82,6 +86,11 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
         if (frame.isTypingSignal()) {
             typingRelay.relay(senderId, frame.recipientId(), Boolean.TRUE.equals(frame.isTyping()));
+            return;
+        }
+
+        if (frame.isReadSignal()) {
+            readReceiptPublisher.publish(new OutboundReadEvent(senderId, frame.otherUserId(), Instant.now()));
             return;
         }
 

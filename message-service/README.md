@@ -47,16 +47,28 @@ it via `MessageRepository`, and publishes a `DeliveryEvent` to the
 `messages.delivery` topic. `realtime-gateway`'s `DeliveryRouter` consumes that and
 routes it to whichever of its instances holds the recipient's socket, if any.
 
+Read receipts follow the mirror image of that path. `realtime-gateway` publishes
+to `messages.read` when a client says it's read everything a given sender has sent
+it; `ReadReceiptIngestListener` here consumes it and runs a bulk
+`update Message set readAt = ... where senderId = ... and recipientId = ... and
+readAt is null` via `MessageRepository.markAsRead` — the `readAt is null` guard
+means a stale or repeated "read" signal can only ever move things forward, never
+back. Only if that actually changed a row does it publish a `ReadReceiptEvent` to
+`messages.read.receipt`, for `realtime-gateway` to push to the original sender if
+they're connected; a redundant "I've read up to now" (opening a thread you've
+already read) changes nothing and gets no receipt sent back.
+
 ## History API
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8082/api/messages/history
 ```
 
-Returns every message the caller sent or received, oldest first. The caller is
-whoever the bearer token's `sub` claim says it is — there's no id parameter, so
-there's no way to request another user's history. See `realtime-gateway`'s README
-for how to get a token from Keycloak.
+Returns every message the caller sent or received, oldest first, each with a
+`readAt` that's `null` until the recipient's client has said it's seen it. The
+caller is whoever the bearer token's `sub` claim says it is — there's no id
+parameter, so there's no way to request another user's history. See
+`realtime-gateway`'s README for how to get a token from Keycloak.
 
 ## Conversations API
 
@@ -90,10 +102,12 @@ admin rights in Keycloak themselves.
 ## Package layout
 
 - `domain` — the `Message` JPA entity.
-- `repository` — Spring Data repository for `Message`.
+- `repository` — Spring Data repository for `Message`, including the bulk
+  `markAsRead` update.
 - `kafka` — the inbound message event and listener that ingest and persist a
-  message, plus the delivery event and publisher that queue it back out for
-  `realtime-gateway` to deliver.
+  message, the delivery event and publisher that queue it back out for
+  `realtime-gateway` to deliver, and the matching event/listener/publisher trio
+  for read receipts.
 - `web` — the history, conversations and user-search endpoints and the views they
   return.
 - `keycloak` — `KeycloakUserDirectory`, which talks to Keycloak's admin API on the

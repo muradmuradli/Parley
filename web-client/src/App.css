@@ -658,6 +658,11 @@ button:disabled {
   color: var(--pl-muted-foreground);
 }
 
+.seen-indicator {
+  margin-left: 0.4rem;
+  color: var(--pl-primary);
+}
+
 .thread-empty-state {
   flex: 1;
   display: flex;

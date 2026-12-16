@@ -142,17 +142,40 @@ the way a real chat message does. If the recipient isn't connected anywhere, the
 signal is simply dropped; there's no history for a typing indicator to catch up
 on later the way there is for a missed message.
 
+## Read receipts
+
+A client sends `{"type": "read", "otherUserId": "..."}` over the same WebSocket —
+"I've read everything `otherUserId` has sent me, up to now." Unlike typing, this
+has to survive the other person being offline, so it's routed through Kafka and
+`message-service` the same way a chat send is, not relayed directly off the
+inbound frame: `ReadReceiptPublisher` publishes it to `messages.read` for
+`message-service` to persist (a bulk `UPDATE ... WHERE readAt IS NULL`, so it only
+ever moves forward and a stale signal can't un-read something already marked
+read). If that update actually changed something, `message-service` publishes to
+`messages.read.receipt`; `ReadReceiptRouter` consumes that, looks up the original
+sender's instance in `PresenceRegistry` the same way `DeliveryRouter` does, and
+`LocalReadReceiptListener` pushes
+`{"type": "read", "otherUserId": "...", "readerId": "...", "readAt": "..."}` down
+their socket if they're still connected. A client that already knows everything's
+read gets no new frame for saying so again — `message-service` only publishes a
+receipt when a row actually changed.
+
 ## Package layout
 
 - `config` — Spring Security, WebSocket, and Redis pub/sub wiring.
 - `security` — the handshake-time JWT validation.
 - `websocket` — the WebSocket handler, the inbound frame DTO, and the in-memory
   user id → session registry (local to this instance).
-- `kafka` — the outbound message event and publisher that sends it to Kafka, plus
-  the delivery event and the router that looks up where to send it next.
+- `kafka` — the outbound message event and publisher that sends it to Kafka, the
+  delivery event and router for chat messages, and the matching event, publisher
+  and router pair for read receipts.
 - `presence` — the Redis-backed userId → instance mapping, the channel-naming
   conventions for both per-instance delivery routing and the shared presence
   broadcast, and the listeners that do the actual local pushes for each.
 - `typing` — the per-recipient typing-signal relay and its channel-naming
   convention, parallel to (but independent of) `presence`'s delivery routing.
+- `readreceipts` — the per-instance channel-naming convention and local-push
+  listener for read receipts, parallel to `presence`'s delivery routing but with
+  its own channel so a receipt is never mistaken for a chat delivery or a typing
+  signal.
 - `web` — the REST presence snapshot endpoint.

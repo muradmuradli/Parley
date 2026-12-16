@@ -96,8 +96,7 @@ connected right now. It's seeded with a one-time `GET /api/presence` snapshot
 from `realtime-gateway` when the conversation list loads (or a new recipient is
 opened), then kept live by `"presence"` frames pushed down the same WebSocket
 already open for chat messages — no polling. The dot is left off entirely
-(rather than guessed) for anyone presence hasn't loaded for yet, same reasoning
-as not fabricating read receipts the backend doesn't track.
+(rather than guessed) for anyone presence hasn't loaded for yet.
 
 ## Typing indicators
 
@@ -110,6 +109,17 @@ frame comes in — or, failing that (their tab closes, the network drops), on it
 own after a few seconds of silence, so a missed "stopped" never leaves the
 indicator stuck forever. This only ever tracks the single conversation you have
 open; there's no "who's typing" state kept for threads in the background.
+
+## Read receipts
+
+Opening a thread, and any new message arriving while it's already open, sends a
+`"read"` WebSocket frame for whoever that thread is with. When the other party
+does the same for you, a "Seen" caption appears under the most recent message
+you sent them — WhatsApp-style, on just that one bubble, not on every message
+up to it. History's own per-message `readAt` seeds this on load, so it survives
+a refresh; after that, live `"read"` frames over the same socket keep it current.
+If the other person hasn't read anything yet, or presence for the thread hasn't
+loaded, there's simply no caption — nothing here is guessed.
 
 ## Design
 

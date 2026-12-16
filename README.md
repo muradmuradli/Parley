@@ -6,8 +6,8 @@ just finding someone by username and talking to them, one conversation at a time
 Parley is a small distributed system, built less to be a product and more to work
 through the real problems that come with one: SSO you don't roll yourself, delivery
 that still finds you when you're connected to a different server than whoever sent
-the message, and a UI that treats the data it doesn't have (read receipts, for
-instance) as honestly as the data it does.
+the message, and a UI that treats the data it doesn't have as honestly as the data
+it does.
 
 ![Parley's chat screen, showing a sidebar of conversations and an open thread](docs/screenshot.png)
 
@@ -26,6 +26,8 @@ instance) as honestly as the data it does.
 - **Typing indicators** — see "typing" appear in a thread's header the moment
   the other person starts, and disappear within seconds of them stopping, even
   if their tab closes uncleanly without saying so.
+- **Read receipts** — a "Seen" caption under your last message in a thread, the
+  moment the other person has actually opened it, not before.
 - **Responsive, down to the transition** — below 768px, the sidebar and the open
   thread become two full-width panes instead of a cramped split view, and moving
   between them slides like a native app's navigation stack, not an instant swap.
@@ -145,6 +147,37 @@ signal there — except it skips Kafka and `message-service` entirely. There's
 nothing here worth persisting: a typing signal that arrives after the recipient's
 gone is just dropped, the same way it would be if it were never sent.
 
+## Read receipts
+
+```mermaid
+sequenceDiagram
+    participant B as Reader (browser)
+    participant GW as realtime-gateway
+    participant K as Kafka
+    participant MS as message-service
+    participant PG as Postgres
+    participant A as Original sender (browser)
+
+    B->>GW: WebSocket: {type: read, otherUserId}
+    GW->>K: publish to messages.read
+    K->>MS: consume
+    MS->>PG: bulk UPDATE readAt where sender = otherUserId<br/>and readAt is null
+    Note over MS: nothing to report?<br/>stop here - no receipt sent
+    MS->>K: publish to messages.read.receipt
+    K->>GW: consume
+    Note over GW: look up sender's instance<br/>in Redis (PresenceRegistry)
+    GW->>A: push {type: read, readerId, readAt}
+```
+
+Unlike typing, a read has to survive the other person being offline, so it
+follows the same Kafka-and-Postgres path a chat message does rather than typing's
+shortcut straight through Redis. The update only ever moves `readAt` forward, and
+only publishes a receipt when it actually changed something — opening a thread
+you've already read, or a message arriving in one that's already open, fires the
+same WebSocket frame on the wire every time, but most of those calls have nothing
+new to say. The UI reflects that narrowly, too: a "Seen" caption under the most
+recent message you sent, not a checkmark on every bubble.
+
 ## Tech stack
 
 | | |
@@ -190,8 +223,6 @@ them.
 
 ## What's deliberately not here
 
-No group chats, no media attachments, no message editing or deletion, no read
-receipts. Read receipts are a natural next step on top of the delivery plumbing
-that already exists; groups and feeds are out of scope for what Parley is trying
-to be. Where the UI doesn't have real data for something — delivery confirmation,
-for instance — it leaves the affordance out rather than faking it.
+No group chats, no media attachments, no message editing or deletion. Groups and
+feeds are out of scope for what Parley is trying to be. Where the UI doesn't have
+real data for something, it leaves the affordance out rather than faking it.

@@ -27,6 +27,11 @@ public class Message {
 	@Column(nullable = false)
 	private Instant sentAt;
 
+	// Null until the recipient's client says it's seen this message (see
+	// MessageRepository.markAsRead) - set via a bulk update, not this entity, so
+	// there's no setter here.
+	private Instant readAt;
+
 	protected Message() {
 	}
 
@@ -56,6 +61,10 @@ public class Message {
 
 	public Instant getSentAt() {
 		return sentAt;
+	}
+
+	public Instant getReadAt() {
+		return readAt;
 	}
 
 }

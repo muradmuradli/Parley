@@ -23,8 +23,7 @@ function toneForUsername(username) {
 }
 
 // online is undefined when presence for this user hasn't loaded yet - the dot
-// is left off entirely rather than guessing, same reasoning as not fabricating
-// read receipts the backend doesn't actually track.
+// is left off entirely rather than guessing.
 function Avatar({ username, size = 'md', online }) {
   return (
     <span className={`avatar avatar-${size}`} style={toneForUsername(username)} aria-hidden="true">
@@ -121,6 +120,10 @@ export default function Chat({ session, onLogout }) {
   // and re-arms the safety-net timeout effect below, even though the visible
   // state ("are they typing") hasn't changed.
   const [recipientTypingAt, setRecipientTypingAt] = useState(null)
+  // otherUserId -> ISO timestamp: "they've read everything I sent up to this
+  // time" - seeded from history's per-message readAt, then kept current by
+  // live "read" frames (see onmessage below).
+  const [readReceipts, setReadReceipts] = useState({})
   const socketRef = useRef(null)
   const searchInputRef = useRef(null)
   const recipientRef = useRef(null) // mirrors `recipient`, for the WS onmessage closure below
@@ -207,6 +210,23 @@ export default function Chat({ session, onLogout }) {
           ...m,
         }))
         setMessages((prev) => [...past, ...prev])
+
+        // Seeds "they've read up to" per conversation from history's own
+        // readAt - the newest one per other party, since reads only ever move
+        // forward. Merged by taking the later of the two timestamps (ISO
+        // strings compare lexicographically the same as chronologically), so
+        // a live "read" frame that arrived before this resolved doesn't get
+        // reverted by an older history snapshot.
+        setReadReceipts((prev) => {
+          const merged = { ...prev }
+          for (const m of history) {
+            if (m.senderId !== session.userId || !m.readAt) continue
+            if (!merged[m.recipientId] || m.readAt > merged[m.recipientId]) {
+              merged[m.recipientId] = m.readAt
+            }
+          }
+          return merged
+        })
       })
       .catch((err) => setErrors((prev) => [...prev, err.message]))
   }, [session.accessToken, session.userId])
@@ -254,12 +274,22 @@ export default function Chat({ session, onLogout }) {
           }
           return
         }
+        if (payload.type === 'read') {
+          setReadReceipts((prev) => {
+            if (prev[payload.readerId] && prev[payload.readerId] >= payload.readAt) return prev
+            return { ...prev, [payload.readerId]: payload.readAt }
+          })
+          return
+        }
         if (payload.error) {
           setErrors((prev) => [...prev, payload.error])
           return
         }
         if (recipientRef.current && payload.senderId === recipientRef.current.id) {
           setRecipientTypingAt(null)
+          // The thread this just arrived in is already open, so it's seen the
+          // instant it shows up - no need to wait for the user to do anything.
+          sendReadReceipt(payload.senderId)
         }
         setMessages((prev) => [...prev, { kind: 'received', ...payload }])
 
@@ -345,11 +375,21 @@ export default function Chat({ session, onLogout }) {
     }
   }
 
+  // Tells otherUserId's sender that we've read everything they've sent us, up
+  // to now. Takes the id explicitly rather than reading `recipient` itself, so
+  // it's safe to call from the WS effect's onmessage closure above without
+  // worrying about which render's `recipient` that closure happened to capture.
+  function sendReadReceipt(otherUserId) {
+    if (!otherUserId || socketRef.current?.readyState !== WebSocket.OPEN) return
+    socketRef.current.send(JSON.stringify({ type: 'read', otherUserId }))
+  }
+
   function openThread(user) {
     setRecipient(user)
     setShowSearch(false)
     setSearchQuery('')
     setSearchResults([])
+    sendReadReceipt(user.id)
   }
 
   function revealSearch() {
@@ -365,6 +405,18 @@ export default function Chat({ session, onLogout }) {
     ? messages.filter((m) => m.senderId === recipient.id || m.recipientId === recipient.id)
     : []
   const recipientTyping = recipientTypingAt !== null
+  // WhatsApp-style: "Seen" marks only the most recent sent message, not every
+  // bubble up to it - showing it on each would just be noise once the other
+  // party has read the whole thread.
+  const lastSentMessageIndex = (() => {
+    for (let i = threadMessages.length - 1; i >= 0; i--) {
+      if (threadMessages[i].kind === 'sent') return i
+    }
+    return -1
+  })()
+  const lastSentSeenAt = recipient ? readReceipts[recipient.id] : null
+  const lastSentIsSeen =
+    lastSentMessageIndex !== -1 && lastSentSeenAt && threadMessages[lastSentMessageIndex].sentAt <= lastSentSeenAt
 
   return (
     <div className="chat-screen">
@@ -533,7 +585,10 @@ export default function Chat({ session, onLogout }) {
                     <div key={i} className={`message-row ${m.kind}`}>
                       <div className="message-group">
                         <div className={`message ${m.kind}`}>{m.content}</div>
-                        <div className="message-meta">{formatTime(m.sentAt)}</div>
+                        <div className="message-meta">
+                          {formatTime(m.sentAt)}
+                          {i === lastSentMessageIndex && lastSentIsSeen && <span className="seen-indicator">Seen</span>}
+                        </div>
                       </div>
                     </div>
                   ))
