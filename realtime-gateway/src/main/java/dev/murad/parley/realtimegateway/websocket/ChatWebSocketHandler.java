@@ -6,6 +6,7 @@ import dev.murad.parley.realtimegateway.presence.GatewayInstanceId;
 import dev.murad.parley.realtimegateway.presence.PresenceBroadcaster;
 import dev.murad.parley.realtimegateway.presence.PresenceRegistry;
 import dev.murad.parley.realtimegateway.security.JwtHandshakeInterceptor;
+import dev.murad.parley.realtimegateway.typing.TypingRelay;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -40,16 +41,18 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final SessionRegistry sessionRegistry;
     private final PresenceRegistry presenceRegistry;
     private final PresenceBroadcaster presenceBroadcaster;
+    private final TypingRelay typingRelay;
     private final GatewayInstanceId instanceId;
     private final MessagePublisher messagePublisher;
     private final ObjectMapper objectMapper;
 
     public ChatWebSocketHandler(SessionRegistry sessionRegistry, PresenceRegistry presenceRegistry,
-            PresenceBroadcaster presenceBroadcaster, GatewayInstanceId instanceId, MessagePublisher messagePublisher,
-            ObjectMapper objectMapper) {
+            PresenceBroadcaster presenceBroadcaster, TypingRelay typingRelay, GatewayInstanceId instanceId,
+            MessagePublisher messagePublisher, ObjectMapper objectMapper) {
         this.sessionRegistry = sessionRegistry;
         this.presenceRegistry = presenceRegistry;
         this.presenceBroadcaster = presenceBroadcaster;
+        this.typingRelay = typingRelay;
         this.instanceId = instanceId;
         this.messagePublisher = messagePublisher;
         this.objectMapper = objectMapper;
@@ -68,17 +71,22 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
         String senderId = userId(session);
-        ChatMessageRequest request;
+        InboundFrame frame;
         try {
-            request = objectMapper.readValue(message.getPayload(), ChatMessageRequest.class);
+            frame = objectMapper.readValue(message.getPayload(), InboundFrame.class);
         } catch (Exception ex) {
             log.debug("Dropping malformed message from userId={}", senderId, ex);
             sessionRegistry.get(senderId).sendMessage(new TextMessage("{\"error\":\"expected JSON {recipientId, content}\"}"));
             return;
         }
 
+        if (frame.isTypingSignal()) {
+            typingRelay.relay(senderId, frame.recipientId(), Boolean.TRUE.equals(frame.isTyping()));
+            return;
+        }
+
         OutboundMessageEvent event = new OutboundMessageEvent(
-                UUID.randomUUID(), senderId, request.recipientId(), request.content(), Instant.now());
+                UUID.randomUUID(), senderId, frame.recipientId(), frame.content(), Instant.now());
         messagePublisher.publish(event);
     }
 

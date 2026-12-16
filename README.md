@@ -6,8 +6,8 @@ just finding someone by username and talking to them, one conversation at a time
 Parley is a small distributed system, built less to be a product and more to work
 through the real problems that come with one: SSO you don't roll yourself, delivery
 that still finds you when you're connected to a different server than whoever sent
-the message, and a UI that treats the data it doesn't have (read receipts, typing
-indicators) as honestly as the data it does.
+the message, and a UI that treats the data it doesn't have (read receipts, for
+instance) as honestly as the data it does.
 
 ![Parley's chat screen, showing a sidebar of conversations and an open thread](docs/screenshot.png)
 
@@ -23,6 +23,9 @@ indicators) as honestly as the data it does.
   sent, to whichever server instance the recipient happens to be connected to.
 - **Presence** — a small dot on an avatar shows whether that person is online
   right now, kept live over the same WebSocket, no polling.
+- **Typing indicators** — see "typing" appear in a thread's header the moment
+  the other person starts, and disappear within seconds of them stopping, even
+  if their tab closes uncleanly without saying so.
 - **Responsive, down to the transition** — below 768px, the sidebar and the open
   thread become two full-width panes instead of a cramped split view, and moving
   between them slides like a native app's navigation stack, not an instant swap.
@@ -134,6 +137,14 @@ subscribes to, and each instance relays it to its own locally-connected clients 
 live, with a REST snapshot (`GET /api/presence`) only for seeding a client's state
 before it's seen any live events yet.
 
+## Typing indicators
+
+Routed the same way a chat message is — `realtime-gateway` looks up which
+instance holds the recipient's socket in that same Redis record and forwards the
+signal there — except it skips Kafka and `message-service` entirely. There's
+nothing here worth persisting: a typing signal that arrives after the recipient's
+gone is just dropped, the same way it would be if it were never sent.
+
 ## Tech stack
 
 | | |
@@ -179,9 +190,8 @@ them.
 
 ## What's deliberately not here
 
-No group chats, no media attachments, no message editing or deletion, no typing
-indicators, no read receipts. Some of these (typing indicators, read receipts) are
-natural next steps on top of the presence/delivery plumbing that already exists;
-others (groups, feeds) are out of scope for what Parley is trying to be. Where the
-UI doesn't have real data for something — delivery confirmation, for instance — it
-leaves the affordance out rather than faking it.
+No group chats, no media attachments, no message editing or deletion, no read
+receipts. Read receipts are a natural next step on top of the delivery plumbing
+that already exists; groups and feeds are out of scope for what Parley is trying
+to be. Where the UI doesn't have real data for something — delivery confirmation,
+for instance — it leaves the affordance out rather than faking it.

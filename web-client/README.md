@@ -99,6 +99,18 @@ already open for chat messages — no polling. The dot is left off entirely
 (rather than guessed) for anyone presence hasn't loaded for yet, same reasoning
 as not fabricating read receipts the backend doesn't track.
 
+## Typing indicators
+
+Typing in the composer sends a `"typing"` WebSocket frame to whoever the thread
+is open with, at most once every couple of seconds while you keep typing, plus
+one more as soon as you pause for a few seconds or hit send. Their thread header
+swaps its "Direct message" subtitle for an animated "typing" indicator for as
+long as those keep arriving, and clears it the moment an explicit "stopped"
+frame comes in — or, failing that (their tab closes, the network drops), on its
+own after a few seconds of silence, so a missed "stopped" never leaves the
+indicator stuck forever. This only ever tracks the single conversation you have
+open; there's no "who's typing" state kept for threads in the background.
+
 ## Design
 
 The chat screen (sidebar of conversations + thread view) uses the same visual

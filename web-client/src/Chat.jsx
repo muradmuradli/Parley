@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchConversations, fetchHistory, fetchPresence, GATEWAY_WS_URL, searchUsers } from './api'
 
+// How long to wait after the last keystroke before telling the recipient
+// we've stopped typing, and (while still typing) the longest to go without
+// re-sending "still typing" - a heartbeat, not a one-shot ping, so a long
+// uninterrupted typing burst doesn't look indistinguishable from silence to
+// the receiving side's own safety-net timeout (see recipientTypingAt above).
+const TYPING_STOP_DELAY_MS = 3000
+const TYPING_HEARTBEAT_MS = 2000
+
 const AVATAR_TONES = [
   { background: 'var(--pl-accent)', color: 'var(--pl-accent-foreground)' },
   { background: 'var(--pl-secondary)', color: 'var(--pl-secondary-foreground)' },
@@ -107,8 +115,18 @@ export default function Chat({ session, onLogout }) {
   const [errors, setErrors] = useState([])
   const [status, setStatus] = useState('connecting')
   const [presence, setPresence] = useState({}) // userId -> online boolean
+  // Timestamp of the last "typing" ping received from the open recipient, or
+  // null if they're not typing - a timestamp rather than a plain boolean so a
+  // repeated ping (see TYPING_HEARTBEAT_MS below) always changes this value
+  // and re-arms the safety-net timeout effect below, even though the visible
+  // state ("are they typing") hasn't changed.
+  const [recipientTypingAt, setRecipientTypingAt] = useState(null)
   const socketRef = useRef(null)
   const searchInputRef = useRef(null)
+  const recipientRef = useRef(null) // mirrors `recipient`, for the WS onmessage closure below
+  const typingActiveRef = useRef(false) // have we told the recipient we're typing, with no "stopped" sent since
+  const typingSentAtRef = useRef(0)
+  const typingStopTimerRef = useRef(null)
 
   useEffect(() => {
     fetchConversations(session.accessToken)
@@ -129,6 +147,38 @@ export default function Chat({ session, onLogout }) {
       .then((result) => setPresence((prev) => ({ ...prev, ...result })))
       .catch(() => {})
   }, [conversations, recipient, session.accessToken])
+
+  // Keeps recipientRef in step with `recipient` for the WS effect below, whose
+  // closure is otherwise fixed at whatever `recipient` was when it first ran
+  // (its own dependency array is just `[session.accessToken]`, since a socket
+  // has no reason to reconnect just because the open thread changed). Also
+  // resets typing state on every switch: stale "they're typing" from whoever
+  // we just navigated away from shouldn't bleed into the new thread, and if
+  // we were ourselves mid-typing-burst to the old recipient, they deserve a
+  // "stopped" rather than being left thinking we're still typing forever.
+  useEffect(() => {
+    recipientRef.current = recipient
+    setRecipientTypingAt(null)
+    return () => {
+      clearTimeout(typingStopTimerRef.current)
+      if (typingActiveRef.current && recipient && socketRef.current?.readyState === WebSocket.OPEN) {
+        socketRef.current.send(JSON.stringify({ type: 'typing', recipientId: recipient.id, isTyping: false }))
+      }
+      typingActiveRef.current = false
+    }
+  }, [recipient])
+
+  // Safety net: if whoever's typing to us disconnects uncleanly (closed tab,
+  // dropped network) before their own inactivity timer gets to send "stopped",
+  // this clears the indicator on its own rather than leaving it stuck forever.
+  // Rearmed by every heartbeat ping (see TYPING_HEARTBEAT_MS in the composer's
+  // onChange below), not just the first one, so it never fires while they're
+  // still genuinely typing.
+  useEffect(() => {
+    if (recipientTypingAt === null) return undefined
+    const timer = setTimeout(() => setRecipientTypingAt(null), 5000)
+    return () => clearTimeout(timer)
+  }, [recipientTypingAt])
 
   // Debounced username search, for starting a conversation with someone not
   // already in the sidebar - message-service proxies this to Keycloak's admin
@@ -198,9 +248,18 @@ export default function Chat({ session, onLogout }) {
           setPresence((prev) => ({ ...prev, [payload.userId]: payload.online }))
           return
         }
+        if (payload.type === 'typing') {
+          if (recipientRef.current && payload.fromUserId === recipientRef.current.id) {
+            setRecipientTypingAt(payload.typing ? Date.now() : null)
+          }
+          return
+        }
         if (payload.error) {
           setErrors((prev) => [...prev, payload.error])
           return
+        }
+        if (recipientRef.current && payload.senderId === recipientRef.current.id) {
+          setRecipientTypingAt(null)
         }
         setMessages((prev) => [...prev, { kind: 'received', ...payload }])
 
@@ -253,6 +312,30 @@ export default function Chat({ session, onLogout }) {
       ]
     })
     setDraft('')
+    stopTyping()
+  }
+
+  // Called on every composer keystroke. Sends "typing" at most once per
+  // TYPING_HEARTBEAT_MS while a burst is ongoing, and (re)starts a
+  // TYPING_STOP_DELAY_MS timer that sends "stopped" once the user pauses.
+  function notifyTyping() {
+    if (!recipient || socketRef.current?.readyState !== WebSocket.OPEN) return
+    const now = Date.now()
+    if (!typingActiveRef.current || now - typingSentAtRef.current > TYPING_HEARTBEAT_MS) {
+      socketRef.current.send(JSON.stringify({ type: 'typing', recipientId: recipient.id, isTyping: true }))
+      typingActiveRef.current = true
+      typingSentAtRef.current = now
+    }
+    clearTimeout(typingStopTimerRef.current)
+    typingStopTimerRef.current = setTimeout(stopTyping, TYPING_STOP_DELAY_MS)
+  }
+
+  function stopTyping() {
+    clearTimeout(typingStopTimerRef.current)
+    if (typingActiveRef.current && recipient && socketRef.current?.readyState === WebSocket.OPEN) {
+      socketRef.current.send(JSON.stringify({ type: 'typing', recipientId: recipient.id, isTyping: false }))
+    }
+    typingActiveRef.current = false
   }
 
   function handleComposerKeyDown(event) {
@@ -281,6 +364,7 @@ export default function Chat({ session, onLogout }) {
   const threadMessages = recipient
     ? messages.filter((m) => m.senderId === recipient.id || m.recipientId === recipient.id)
     : []
+  const recipientTyping = recipientTypingAt !== null
 
   return (
     <div className="chat-screen">
@@ -420,7 +504,18 @@ export default function Chat({ session, onLogout }) {
                 <Avatar username={recipient.username} size="lg" online={presence[recipient.id]} />
                 <div className="thread-header-text">
                   <h2>@{recipient.username}</h2>
-                  <p className="hint">Direct message</p>
+                  {recipientTyping ? (
+                    <p className="hint typing-hint">
+                      <span className="typing-dots">
+                        <span />
+                        <span />
+                        <span />
+                      </span>
+                      typing
+                    </p>
+                  ) : (
+                    <p className="hint">Direct message</p>
+                  )}
                 </div>
                 <ConnectionStatus status={status} />
               </div>
@@ -450,7 +545,10 @@ export default function Chat({ session, onLogout }) {
                   rows={1}
                   placeholder={`Message @${recipient.username}`}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => {
+                    setDraft(e.target.value)
+                    notifyTyping()
+                  }}
                   onKeyDown={handleComposerKeyDown}
                 />
                 <button type="submit" className="icon-button primary" disabled={!draft.trim()} aria-label="Send message">

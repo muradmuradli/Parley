@@ -121,15 +121,38 @@ returns `{"<id1>": true, "<id2>": false, ...}`. This is meant as a one-time snap
 to seed state with (e.g. when a client first loads its conversation list) — after
 that, the WebSocket frames above are what keep it current, not polling this.
 
+## Typing indicators
+
+A client sends `{"type": "typing", "recipientId": "...", "isTyping": true|false}`
+over the same WebSocket it sends chat messages on — the plain chat shape
+(`{recipientId, content}`, no `"type"` field) and this one are just different
+subsets of the same inbound frame, so the handler parses every incoming message
+the same way before branching on `"type"`.
+
+Unlike presence, a typing signal is relevant to exactly one person (whoever's on
+the other end of that conversation), not everyone — so it's routed, the same way
+a chat delivery is: `TypingRelay` looks up the recipient's instance in
+`PresenceRegistry` and forwards it over a Redis channel scoped to that instance,
+where `LocalTypingListener` pushes it down their socket as
+`{"type": "typing", "recipientId": "...", "fromUserId": "...", "typing": true|false}`.
+It deliberately never touches Kafka or `message-service` at all — there's nothing
+here worth persisting or durably queuing, so routing happens directly off the
+inbound WebSocket frame instead of waiting on a round trip through a Kafka topic
+the way a real chat message does. If the recipient isn't connected anywhere, the
+signal is simply dropped; there's no history for a typing indicator to catch up
+on later the way there is for a missed message.
+
 ## Package layout
 
 - `config` — Spring Security, WebSocket, and Redis pub/sub wiring.
 - `security` — the handshake-time JWT validation.
-- `websocket` — the WebSocket handler, the incoming message DTO, and the in-memory
+- `websocket` — the WebSocket handler, the inbound frame DTO, and the in-memory
   user id → session registry (local to this instance).
 - `kafka` — the outbound message event and publisher that sends it to Kafka, plus
   the delivery event and the router that looks up where to send it next.
 - `presence` — the Redis-backed userId → instance mapping, the channel-naming
   conventions for both per-instance delivery routing and the shared presence
   broadcast, and the listeners that do the actual local pushes for each.
+- `typing` — the per-recipient typing-signal relay and its channel-naming
+  convention, parallel to (but independent of) `presence`'s delivery routing.
 - `web` — the REST presence snapshot endpoint.
