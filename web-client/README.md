@@ -149,6 +149,20 @@ about the read receipt that was just sent rather than waiting on the round trip
 to confirm it; a message arriving in a thread that isn't open bumps it live, the
 same way a new last-message preview does.
 
+## Browser notifications
+
+A message that arrives while the tab isn't visible (backgrounded, minimized,
+another tab focused) shows a native browser notification — the one case where
+nothing in the app's own UI would have shown it to anyone. Permission is
+requested once per session, the first time `Chat` mounts, and silently skipped
+from then on either way: no repeated prompting if it was denied, nothing to ask
+if it's already granted. Each sender gets one notification at a time (new ones
+from the same person replace the last via a shared `tag`, rather than piling
+up), and clicking one focuses the tab and opens that thread — resolving the
+sender's username at click time rather than when the notification was created,
+since a stranger's name may only become known after the existing "unknown
+sender" conversations re-fetch completes.
+
 ## Design
 
 The chat screen (sidebar of conversations + thread view) uses the same visual

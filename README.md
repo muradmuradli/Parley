@@ -32,6 +32,8 @@ it does.
 - **Unread counts** — a badge on each sidebar conversation for exactly how many
   of their messages you haven't opened yet, backed by the same `readAt` data as
   the receipts above, not a separate guess.
+- **Browser notifications** — a message that arrives while the tab isn't
+  visible pops a native notification, the one case the UI itself can't cover.
 - **Responsive, down to the transition** — below 768px, the sidebar and the open
   thread become two full-width panes instead of a cramped split view, and moving
   between them slides like a native app's navigation stack, not an instant swap.

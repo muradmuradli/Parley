@@ -157,6 +157,7 @@ export default function Chat({ session, onLogout }) {
   const socketRef = useRef(null)
   const searchInputRef = useRef(null)
   const recipientRef = useRef(null) // mirrors `recipient`, for the WS onmessage closure below
+  const conversationsRef = useRef([]) // mirrors `conversations`, for the same closure - see notifyNewMessage below
   const typingActiveRef = useRef(false) // have we told the recipient we're typing, with no "stopped" sent since
   const typingSentAtRef = useRef(0)
   const typingStopTimerRef = useRef(null)
@@ -166,6 +167,19 @@ export default function Chat({ session, onLogout }) {
       .then(setConversations)
       .catch((err) => setErrors((prev) => [...prev, err.message]))
   }, [session.accessToken])
+
+  useEffect(() => {
+    conversationsRef.current = conversations
+  }, [conversations])
+
+  // Asks once per session, not on every mount of some unrelated effect - if
+  // the person's already said no, repeating the browser's own prompt would
+  // just be noise, and if they've already said yes there's nothing to ask.
+  useEffect(() => {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      Notification.requestPermission()
+    }
+  }, [])
 
   // Seeds presence for everyone in the sidebar once the list is known - and
   // again whenever it changes, since a brand new conversation partner's status
@@ -340,6 +354,7 @@ export default function Chat({ session, onLogout }) {
           sendReadReceipt(payload.senderId)
         }
         setMessages((prev) => [...prev, { kind: 'received', ...payload }])
+        notifyNewMessage(payload.senderId, payload.content)
 
         let knownSender = true
         setConversations((prev) => {
@@ -446,6 +461,29 @@ export default function Chat({ session, onLogout }) {
   function sendReadReceipt(otherUserId) {
     if (!otherUserId || socketRef.current?.readyState !== WebSocket.OPEN) return
     socketRef.current.send(JSON.stringify({ type: 'read', otherUserId }))
+  }
+
+  // Only for a message that'd otherwise go unnoticed - the tab isn't even
+  // visible, so no amount of UI state in it would have shown this to anyone.
+  // Looks the sender's username up at click time, not when the notification
+  // was created, since a stranger's name may only resolve after the "unknown
+  // sender" re-fetch above completes - by the time someone actually clicks a
+  // notification, that's almost certainly already happened.
+  function notifyNewMessage(senderId, content) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    if (document.visibilityState === 'visible') return
+
+    const sender = conversationsRef.current.find((c) => c.otherUserId === senderId)
+    const notification = new Notification(sender ? `@${sender.otherUsername}` : 'New message', {
+      body: content,
+      tag: senderId, // collapses into one notification per sender, instead of piling up
+    })
+    notification.onclick = () => {
+      window.focus()
+      const latest = conversationsRef.current.find((c) => c.otherUserId === senderId)
+      openThread({ id: senderId, username: latest ? latest.otherUsername : senderId })
+      notification.close()
+    }
   }
 
   function openThread(user) {
