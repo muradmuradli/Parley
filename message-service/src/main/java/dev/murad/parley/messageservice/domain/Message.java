@@ -3,13 +3,21 @@ package dev.murad.parley.messageservice.domain;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.util.UUID;
 
+// Both indexes lead with one side of a conversation pair and end in sentAt,
+// since every per-conversation query (history's cursor page, the latest-message
+// and unread-count aggregates behind the conversation list) filters on exactly
+// that pair and orders or compares by sentAt - a sequential scan over the whole
+// table would otherwise be the only option as a user's history grows.
 @Entity
-@Table(name = "messages")
+@Table(name = "messages", indexes = {
+		@Index(name = "idx_messages_sender_recipient_sent_at", columnList = "senderId, recipientId, sentAt"),
+		@Index(name = "idx_messages_recipient_sender_sent_at", columnList = "recipientId, senderId, sentAt") })
 public class Message {
 
 	@Id

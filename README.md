@@ -19,6 +19,9 @@ it does.
 - **Find someone and talk to them** — search by username, start a conversation,
   and see it appear as a thread in the sidebar alongside everyone else you've
   messaged, newest first.
+- **History that scales with one conversation, not all of them** — opening a
+  thread loads its most recent messages, with "load earlier" fetching further
+  back a page at a time, rather than the whole history on every visit.
 - **Real-time delivery** — messages arrive over a WebSocket the instant they're
   sent, to whichever server instance the recipient happens to be connected to.
 - **Presence, with a memory** — a small dot on an avatar shows whether that
@@ -118,6 +121,20 @@ A message is never echoed back to the sender over the socket — the sender adds
 to their own view locally the moment they send it — and if the recipient isn't
 connected anywhere, the delivery is simply dropped; it's still sitting in Postgres
 for them to pick up via the history endpoint next time they're online.
+
+## History & pagination
+
+`GET /api/messages/history` is scoped to one conversation and one page at a
+time — the most recent 30 messages by default, cursor-paginated by `sentAt`
+rather than offset, so "give me the next page back" means "where `sentAt` is
+before the oldest one I've already got," not "skip N rows and hope nothing
+shifted underneath." Opening a thread fetches only its own first page; a "Load
+earlier messages" button above the oldest loaded message asks for the next one
+back, as many times as there's history to ask for. The conversation list
+(`/api/messages/conversations`) is unaffected by any of this — it was never the
+one that scaled with a single conversation's length, only with how many
+different people someone's talked to, and it's answered by its own aggregate
+query against Postgres rather than derived from anyone's full history.
 
 ## Presence
 

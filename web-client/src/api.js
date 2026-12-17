@@ -111,10 +111,15 @@ export async function logout(refreshToken) {
   }
 }
 
-// Everything this user sent or received, oldest first - message-service derives
-// "who this user is" from the token itself, so there's no id to pass here.
-export async function fetchHistory(accessToken) {
-  const response = await fetch(`${MESSAGE_SERVICE_URL}/api/messages/history`, {
+// One page of a single conversation, oldest-first within the page. Omit
+// `before` for the most recent page; pass the oldest loaded message's sentAt
+// to ask for the page just before it. Returns {messages, hasMore}.
+export async function fetchHistory(accessToken, otherUserId, { before, limit } = {}) {
+  const url = new URL(`${MESSAGE_SERVICE_URL}/api/messages/history`)
+  url.searchParams.set('otherUserId', otherUserId)
+  if (before) url.searchParams.set('before', before)
+  if (limit) url.searchParams.set('limit', limit)
+  const response = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   })
   if (!response.ok) {

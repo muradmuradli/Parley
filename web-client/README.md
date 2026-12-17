@@ -48,11 +48,6 @@ in that tab's `sessionStorage`); closing the tab signs out.
 
 ## Known limitations
 
-- The conversation list is derived from history on load, not stored as its own
-  concept server-side — fine at this scale, but it means message-service
-  re-groups the caller's whole history into "last message per other party" on
-  every request rather than reading a precomputed list.
-
 If the WebSocket drops — the gateway restarts, a network blip — the client
 reconnects on its own with capped exponential backoff; the status indicator
 shows `reconnecting` in the meantime. An access token nearing expiry is
@@ -99,6 +94,21 @@ credentials grant) rather than the caller's token, since a browser can't be
 trusted with admin-level Keycloak access. The caller still needs a valid session
 token to use the endpoint at all; they just don't need Keycloak admin rights to
 search by username.
+
+## Message history
+
+Opening a thread fetches only that conversation's most recent page - 30
+messages by default - not the caller's entire history across everyone they've
+ever talked to. A "Load earlier messages" button appears above the oldest
+loaded message whenever `message-service` reports more exist (`hasMore` in its
+response), and clicking it asks for the page just before the one currently on
+screen, by that oldest message's `sentAt`. The list grows upward without losing
+your place: the scroll container's height is measured just before the older
+page is prepended, and the scroll offset adjusted by the difference afterward,
+so whatever you were looking at stays exactly where it was instead of the view
+jumping. Opening a thread or a message arriving in it still jumps straight to
+the bottom, same as always - "load earlier" is the one case that deliberately
+doesn't.
 
 ## Presence
 

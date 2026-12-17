@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { fetchConversations, fetchHistory, fetchPresence, GATEWAY_WS_URL, searchUsers } from './api'
+
+// How many messages a single history page holds - matched to message-service's
+// own default, just so a page visibly worth scrolling for is what "load
+// earlier" actually loads, not a token-sized sliver of it.
+const HISTORY_PAGE_SIZE = 30
 
 // How long to wait after the last keystroke before telling the recipient
 // we've stopped typing, and (while still typing) the longest to go without
@@ -140,7 +145,14 @@ export default function Chat({ session, onLogout }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState([])
   const [draft, setDraft] = useState('')
-  const [messages, setMessages] = useState([])
+  // otherUserId -> that conversation's loaded messages, oldest-first - scoped
+  // per thread rather than one flat list, since only one conversation's worth
+  // is ever fetched or paged at a time now.
+  const [messagesByThread, setMessagesByThread] = useState({})
+  // otherUserId -> { loaded, loading, loadingMore, hasMore } - tracks each
+  // conversation's own pagination independently, so switching threads knows
+  // whether to fetch a first page and whether "load earlier" still applies.
+  const [historyState, setHistoryState] = useState({})
   const [errors, setErrors] = useState([])
   const [status, setStatus] = useState('connecting')
   const [presence, setPresence] = useState({}) // userId -> online boolean
@@ -161,6 +173,14 @@ export default function Chat({ session, onLogout }) {
   const typingActiveRef = useRef(false) // have we told the recipient we're typing, with no "stopped" sent since
   const typingSentAtRef = useRef(0)
   const typingStopTimerRef = useRef(null)
+  const messagesContainerRef = useRef(null) // the scrollable .messages div, for the scroll-position effect below
+  // Set of otherUserIds whose first history page has already been requested -
+  // a ref, not state, purely to dedupe that one request per conversation per
+  // session without itself triggering a re-render.
+  const requestedHistoryRef = useRef(new Set())
+  // Set just before "load earlier" prepends older messages, to the scroll
+  // container's height at that moment - see the scroll-position effect below.
+  const pendingScrollAdjustRef = useRef(null)
 
   useEffect(() => {
     fetchConversations(session.accessToken)
@@ -251,36 +271,87 @@ export default function Chat({ session, onLogout }) {
     return () => clearTimeout(timer)
   }, [searchQuery, session.accessToken])
 
-  useEffect(() => {
-    // Prepended rather than replacing the array outright, so a live message
-    // that arrives over the socket before this resolves isn't wiped out.
-    fetchHistory(session.accessToken)
-      .then((history) => {
-        const past = history.map((m) => ({
-          kind: m.senderId === session.userId ? 'sent' : 'received',
-          ...m,
-        }))
-        setMessages((prev) => [...past, ...prev])
+  // Fetches one page of a single conversation's history - the most recent one
+  // if `before` is omitted, otherwise the page just older than it. Merged
+  // rather than replacing that thread's array outright, so a live message
+  // that arrives over the socket before this resolves isn't wiped out, and
+  // deduped by id against what's already there, since a message already
+  // delivered live during that same race would otherwise come back again
+  // from history and render twice.
+  const loadHistory = useCallback((otherUserId, before) => {
+    setHistoryState((prev) => ({
+      ...prev,
+      [otherUserId]: { ...prev[otherUserId], loading: !before, loadingMore: Boolean(before), hasMore: true },
+    }))
+    fetchHistory(session.accessToken, otherUserId, { before, limit: HISTORY_PAGE_SIZE })
+      .then(({ messages: page, hasMore }) => {
+        const fetched = page.map((m) => ({ kind: m.senderId === session.userId ? 'sent' : 'received', ...m }))
+        setMessagesByThread((prev) => {
+          const existing = prev[otherUserId] ?? []
+          const existingIds = new Set(existing.map((m) => m.id).filter(Boolean))
+          const newOnes = fetched.filter((m) => !existingIds.has(m.id))
+          return { ...prev, [otherUserId]: [...newOnes, ...existing] }
+        })
+        setHistoryState((prev) => ({ ...prev, [otherUserId]: { loaded: true, loading: false, loadingMore: false, hasMore } }))
 
-        // Seeds "they've read up to" per conversation from history's own
-        // readAt - the newest one per other party, since reads only ever move
-        // forward. Merged by taking the later of the two timestamps (ISO
-        // strings compare lexicographically the same as chronologically), so
-        // a live "read" frame that arrived before this resolved doesn't get
-        // reverted by an older history snapshot.
+        // Seeds "they've read up to" for this conversation from the page's own
+        // readAt - the newest one, since reads only ever move forward. Merged
+        // by taking the later of the two timestamps (ISO strings compare
+        // lexicographically the same as chronologically), so a live "read"
+        // frame that arrived before this resolved doesn't get reverted by an
+        // older snapshot.
         setReadReceipts((prev) => {
-          const merged = { ...prev }
-          for (const m of history) {
+          let latest = prev[otherUserId]
+          for (const m of page) {
             if (m.senderId !== session.userId || !m.readAt) continue
-            if (!merged[m.recipientId] || m.readAt > merged[m.recipientId]) {
-              merged[m.recipientId] = m.readAt
-            }
+            if (!latest || m.readAt > latest) latest = m.readAt
           }
-          return merged
+          return latest === prev[otherUserId] ? prev : { ...prev, [otherUserId]: latest }
         })
       })
-      .catch((err) => setErrors((prev) => [...prev, err.message]))
+      .catch((err) => {
+        setErrors((prev) => [...prev, err.message])
+        setHistoryState((prev) => ({ ...prev, [otherUserId]: { ...prev[otherUserId], loading: false, loadingMore: false } }))
+      })
   }, [session.accessToken, session.userId])
+
+  // Loads the first page of whichever thread was just opened - once per
+  // conversation per session; after that, live WebSocket events are what keep
+  // it current, the same way conversations and presence are each fetched once
+  // and then only ever updated live.
+  useEffect(() => {
+    if (!recipient || requestedHistoryRef.current.has(recipient.id)) return
+    requestedHistoryRef.current.add(recipient.id)
+    loadHistory(recipient.id)
+  }, [recipient, loadHistory])
+
+  function loadOlderMessages(otherUserId) {
+    const oldest = messagesByThread[otherUserId]?.[0]
+    if (!oldest || historyState[otherUserId]?.loadingMore) return
+    if (messagesContainerRef.current) {
+      pendingScrollAdjustRef.current = messagesContainerRef.current.scrollHeight
+    }
+    loadHistory(otherUserId, oldest.sentAt)
+  }
+
+  // Jumps to the bottom whenever the open thread changes or gains a message -
+  // a fresh thread or a new arrival should always land on the latest message,
+  // not wherever the browser's default scroll position happens to be. "Load
+  // earlier" is the one exception: it grows the thread from the top, so
+  // jumping to the bottom there would undo the very thing it was asked to do -
+  // the scroll offset is preserved instead, using the height captured just
+  // before the prepend in loadOlderMessages above.
+  const openThreadMessages = recipient ? messagesByThread[recipient.id] : undefined
+  useLayoutEffect(() => {
+    const container = messagesContainerRef.current
+    if (!container) return
+    if (pendingScrollAdjustRef.current !== null) {
+      container.scrollTop += container.scrollHeight - pendingScrollAdjustRef.current
+      pendingScrollAdjustRef.current = null
+    } else {
+      container.scrollTop = container.scrollHeight
+    }
+  }, [recipient?.id, openThreadMessages])
 
   useEffect(() => {
     let stopped = false
@@ -353,7 +424,10 @@ export default function Chat({ session, onLogout }) {
           // instant it shows up - no need to wait for the user to do anything.
           sendReadReceipt(payload.senderId)
         }
-        setMessages((prev) => [...prev, { kind: 'received', ...payload }])
+        setMessagesByThread((prev) => ({
+          ...prev,
+          [payload.senderId]: [...(prev[payload.senderId] ?? []), { kind: 'received', ...payload }],
+        }))
         notifyNewMessage(payload.senderId, payload.content)
 
         let knownSender = true
@@ -402,10 +476,13 @@ export default function Chat({ session, onLogout }) {
 
     const sentAt = new Date().toISOString()
     socketRef.current.send(JSON.stringify({ recipientId: recipient.id, content: draft }))
-    setMessages((prev) => [
+    setMessagesByThread((prev) => ({
       ...prev,
-      { kind: 'sent', senderId: session.userId, recipientId: recipient.id, content: draft, sentAt },
-    ])
+      [recipient.id]: [
+        ...(prev[recipient.id] ?? []),
+        { kind: 'sent', senderId: session.userId, recipientId: recipient.id, content: draft, sentAt },
+      ],
+    }))
     setConversations((prev) => {
       const rest = prev.filter((c) => c.otherUserId !== recipient.id)
       return [
@@ -506,9 +583,7 @@ export default function Chat({ session, onLogout }) {
     setErrors((prev) => prev.filter((_, i) => i !== index))
   }
 
-  const threadMessages = recipient
-    ? messages.filter((m) => m.senderId === recipient.id || m.recipientId === recipient.id)
-    : []
+  const threadMessages = recipient ? messagesByThread[recipient.id] ?? [] : []
   const recipientTyping = recipientTypingAt !== null
   // WhatsApp-style: "Seen" marks only the most recent sent message, not every
   // bubble up to it - showing it on each would just be noise once the other
@@ -682,7 +757,7 @@ export default function Chat({ session, onLogout }) {
                 <ConnectionStatus status={status} />
               </div>
 
-              <div className="messages">
+              <div className="messages" ref={messagesContainerRef}>
                 {threadMessages.length === 0 ? (
                   <div className="thread-empty-state">
                     <Avatar username={recipient.username} size="lg" online={presence[recipient.id]?.online} />
@@ -691,17 +766,29 @@ export default function Chat({ session, onLogout }) {
                     <p className="hint">No history, no expectations. Just a small blank page for the two of you.</p>
                   </div>
                 ) : (
-                  threadMessages.map((m, i) => (
-                    <div key={i} className={`message-row ${m.kind}`}>
-                      <div className="message-group">
-                        <div className={`message ${m.kind}`}>{m.content}</div>
-                        <div className="message-meta">
-                          {formatTime(m.sentAt)}
-                          {i === lastSentMessageIndex && lastSentIsSeen && <span className="seen-indicator">Seen</span>}
+                  <>
+                    {historyState[recipient.id]?.hasMore && (
+                      <button
+                        type="button"
+                        className="load-earlier"
+                        onClick={() => loadOlderMessages(recipient.id)}
+                        disabled={historyState[recipient.id]?.loadingMore}
+                      >
+                        {historyState[recipient.id]?.loadingMore ? 'Loading…' : 'Load earlier messages'}
+                      </button>
+                    )}
+                    {threadMessages.map((m, i) => (
+                      <div key={m.id ?? m.sentAt} className={`message-row ${m.kind}`}>
+                        <div className="message-group">
+                          <div className={`message ${m.kind}`}>{m.content}</div>
+                          <div className="message-meta">
+                            {formatTime(m.sentAt)}
+                            {i === lastSentMessageIndex && lastSentIsSeen && <span className="seen-indicator">Seen</span>}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))
+                    ))}
+                  </>
                 )}
               </div>
 
